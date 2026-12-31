@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: safari-import-${{ github.ref }}
+  group: cirrus-release-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -21,5 +21,90 @@ jobs:
         run: |
           xcrun swiftc -parse-as-library -target x86_64-apple-macosx15.4 Sources/Fast/SafariExtensionCatalog.swift scripts/TestSafariImport.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
+      - name: Check bilingual rendering in WebKit and provider contracts
+        run: |
+          xcrun swiftc -parse-as-library -target x86_64-apple-macosx15.4 Sources/Fast/TranslationService.swift scripts/TestTranslation.swift -o "$RUNNER_TEMP/translate"
+          "$RUNNER_TEMP/translate"
       - name: Verify WebKit-only sources
         run: bash scripts/check-webkit.sh
+  compile:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build for ${{ matrix.arch }}
+        run: bash scripts/compile.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.arch }}
+          path: build/${{ matrix.arch }}/Fast
+          if-no-files-found: error
+          retention-days: 2
+  package:
+    needs: [verify, compile]
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: build
+      - name: Assemble, sign and check both slices
+        run: bash build.sh --assemble
+      - name: Create, mount and verify DMG
+        run: bash scripts/package-dmg.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cirrus-macOS
+          path: |
+            build/Cirrus.dmg
+            build/Cirrus.dmg.sha256
+          if-no-files-found: error
+          retention-days: 14
+  release:
+    needs: package
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Cirrus-macOS
+      - name: Publish verified disk image to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c Cirrus.dmg.sha256
+          version=$(gh api "repos/$GH_REPO/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 --decode | tr -d '[:space:]')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version-cirrus.$GITHUB_RUN_NUMBER"
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          cat > notes.md <<'NOTES'
+          Universal macOS 15.4+ app for Apple silicon and Intel. Drag Cirrus to Applications.
+
+          The macOS app uses system WebKit. Under Settings → Extensions → Add, choose Import from Safari or select a folder with manifest.json. Review permissions in Cirrus. Safari permissions, logins and native companion apps stay separate.
+
+          Use View → Translation Engine to select on-device Apple Translation, Apple Intelligence, Microsoft, Google, DeepL or a custom AI endpoint. Translate Page adds a second line under each paragraph. Online services require approval before text leaves the Mac.
+
+          This is an ad hoc build without Apple notarization or the managed browser entitlement for cross-site passkeys. macOS may block first launch. Apple Passwords integration is not guaranteed.
+          NOTES
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" Cirrus.dmg Cirrus.dmg.sha256 --target "$GITHUB_SHA" --latest \
+              --title "Cirrus $version · build $GITHUB_RUN_NUMBER" --notes-file notes.md
+          fi
+          gh release download "$tag" -p 'Cirrus.dmg*' -D verified
+          cmp Cirrus.dmg.sha256 verified/Cirrus.dmg.sha256
+          (cd verified && sha256sum -c Cirrus.dmg.sha256)

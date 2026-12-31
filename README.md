@@ -24,3 +24,17 @@ Upstream development documentation, mobile clients and benchmark fixtures descri
 
 Only the web resources of the selected Safari Web Extension are copied. The Safari app, its native plug-ins, and their containers are never run or imported. Cirrus does not copy enabled states, site access, passwords, cookies, or sessions. Native Safari App Extensions, content blockers, and required native messaging are marked unavailable. Extensions using optional native features can be partially functional. After a host update, reload the extension in Cirrus to review changes.
 
+## Bilingual reading
+
+Choose **View → Translation Engine**, then **Translate Page**. The same controls are in the page context menu. Use Translate To to pick a target language. Cirrus adds translations beneath the original paragraphs, follows newly loaded text and removes translated lines when you choose Show Original Page. Form fields, editable content, code, and elements marked translate=no are skipped. One translation session processes at most 100,000 UTF-16 units or 1,500 blocks, skipping individual blocks longer than 4,000 units.
+
+- Apple Translation is the local default. macOS may offer to download language packs.
+- Apple Intelligence uses Foundation Models on a compatible Mac running macOS 26 or later with Apple Intelligence enabled and ready.
+- Microsoft Translator uses your Azure key and region when required. Google uses a Cloud Translation Basic API key. DeepL accepts Free and Pro API keys. Provider quotas and pricing apply.
+- Custom AI accepts an OpenAI-compatible base URL or a full chat/completions URL, model and API key. Use HTTPS or an HTTP server on loopback. A local HTTP endpoint can run without a key.
+
+The engine menu opens a small native dialog for credentials. Keys are stored in Keychain, separately for each custom URL. Use Forget Key in the same dialog to remove a credential. Before online translation Cirrus asks for permission to send text from that page, including text loaded as you scroll. Avoid using a remote engine for sensitive pages. There is no automatic switch to a cloud service.
+
+## Releases
+
+Pushes to main and manual runs build both architectures, check WebKit, then publish a mounted and verified universal [Cirrus.dmg](https://github.com/zephyr-roc/Cirrus/releases/latest) with its SHA-256 checksum. A pull request runs checks without release permissions. The download is ad hoc signed and has no Apple notarization.

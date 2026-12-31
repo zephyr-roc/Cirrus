@@ -1,3 +1,4 @@
+// Modified for Cirrus. Keep original paragraphs intact and render translations beneath them.
 import Foundation
 import NaturalLanguage
 import SwiftUI
@@ -40,6 +41,8 @@ final class PageTranslation: ObservableObject {
         let source: Locale.Language
         let target: Locale.Language
         var watch: Task<Void, Never>?
+        var engine: Translator?
+        var limit = 20
         init(token: String, tab: Tab, web: any PageHandle, source: Locale.Language, target: Locale.Language) {
             self.token = token; self.tab = tab; self.web = web; self.url = web.url
             self.source = source; self.target = target
@@ -91,7 +94,7 @@ final class PageTranslation: ObservableObject {
     /// once translated), and Translate To.
     func menuItems(for tab: Tab) -> [NSMenuItem] {
         guard let item = menuItem(for: tab) else { return [] }
-        return [item, toItem(for: tab)]
+        return [item, toItem(for: tab), CirrusTranslation.menu()]
     }
 
     func menuItem(for tab: Tab) -> NSMenuItem? {
@@ -101,7 +104,7 @@ final class PageTranslation: ObservableObject {
         switch phase {
         case .translated: title = "Show Original Page"
         case .preparing, .translating: title = "Stop Translating"
-        case .original, .failed: title = "Translate Page to \(targetName)"
+        case .original, .failed: title = "Bilingual Translation to \(targetName)"
         }
         let item = PageMenuItem(title) { [weak self, weak tab] in
             guard let tab else { return }; self?.toggle(tab)
@@ -350,6 +353,14 @@ final class PageTranslation: ObservableObject {
             return
         }
         clear(tab)
+        let provider = CirrusTranslation.current
+        let engine: Translator?
+        do {
+            if let translator { engine = translator }
+            else { engine = try CirrusTranslation.resolve(provider, page: url) }
+        } catch is CancellationError { return }
+        catch { fail(error.localizedDescription, on: tab); return }
+        guard tab.builtPage === web, url == web.url else { return }
         let attempt = UUID()
         preparing[tab.id] = attempt
         phases[tab.id] = .preparing
@@ -408,7 +419,7 @@ final class PageTranslation: ObservableObject {
                 continue
             }
             let language = Locale.Language(identifier: code)
-            if translator != nil {
+            if engine != nil {
                 source = language
                 break
             }
@@ -439,6 +450,8 @@ final class PageTranslation: ObservableObject {
         }
         preparing.removeValue(forKey: tab.id)
         let document = Document(token: token, tab: tab, web: web, source: source, target: target)
+        document.engine = engine
+        document.limit = provider == .intelligence ? 1 : (provider == .custom ? 5 : 20)
         documents[tab.id] = document
         queued.insert(Pending(id: UUID(), tab: tab, web: web, url: url, items: items, contexts: contexts,
                               document: document, initial: true), at: 0)
@@ -454,7 +467,7 @@ final class PageTranslation: ObservableObject {
             let next = queued.removeFirst()
             guard current(next.document) else { continue }
             pending = next
-            if let translator {
+            if let translator = next.document.engine {
                 controlledWork = Task { [weak self] in await self?.run(next, using: translator) }
             } else {
                 configure(next.document)
@@ -520,9 +533,19 @@ final class PageTranslation: ObservableObject {
 
     private func run(_ request: Pending, using translate: Translator) async {
         do {
-            for slice in stride(from: 0, to: request.items.count, by: 40) {
+            var slice = 0
+            while slice < request.items.count {
                 guard current(request) else { return }
-                let chunk = request.items[slice..<min(slice + 40, request.items.count)]
+                try Task.checkCancellation()
+                let first = slice
+                var size = 0
+                while slice < request.items.count && slice - first < request.document.limit {
+                    let length = request.items[slice].text.utf16.count
+                    if size + length > 4500 && slice > first { break }
+                    size += length
+                    slice += 1
+                }
+                let chunk = request.items[first..<slice]
                 let translated = try await translate(chunk.map { ["id": $0.id, "text": $0.text] }, request.document.source, request.document.target)
                 guard current(request) else { return }
                 await apply(translated, for: request)
@@ -530,7 +553,7 @@ final class PageTranslation: ObservableObject {
             finish(request)
         } catch {
             guard current(request) else { return }
-            fail(error.localizedDescription, on: request.tab, notice: "Couldn\u{2019}t translate this page")
+            fail(error.localizedDescription, on: request.tab)
             advance()
         }
     }
@@ -610,152 +633,115 @@ final class PageTranslation: ObservableObject {
 
     static let collectScript = #"""
     (() => {
-      if (window.__yabPageTranslation) window.__yabPageTranslation.restore();
-      const token = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-      const originals = new Map(), known = new WeakMap();
-      const items = [], blocks = new Map();
-      let output = items, nextID = 0, live = true, waiting = null, scheduled = false;
-      const batches = [], dirty = new Set();
-      const groupSelector = 'p,h1,h2,h3,h4,h5,h6,li,dt,dd,figcaption,caption,td,th,button,label';
-      const skip = 'script,style,noscript,code,pre,svg,canvas,textarea,input,[contenteditable],[translate="no"],[hidden],[aria-hidden="true"]';
-      // Preserve Reading Mode's existing root and deferred article paragraphs.
-      const reader = window.__yabReader && window.__yabReader.on() ? document.getElementById('yab-reader') : null;
+      window.__yabPageTranslation?.restore();
+      const token = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random();
+      const reader = window.__yabReader?.on() && document.getElementById('yab-reader');
       const root = reader || document.body;
-      const seen = element => reader
-        ? !!element.closest('.yab-later') || !element.checkVisibility || element.checkVisibility()
-        : !element.checkVisibility || element.checkVisibility({ visibilityProperty: true });
-      function eligible(owner, attribute) {
-        const element = owner.nodeType === Node.TEXT_NODE ? owner.parentElement : owner;
-        if (attribute === 'value' && !owner.matches('input[type="button"],input[type="submit"],input[type="reset"]')) return false;
-        return owner.isConnected && root.contains(owner) && element && seen(element) &&
-          !(attribute ? element.closest('[translate="no"],[hidden],[aria-hidden="true"]') : element.closest(skip));
+      const block = 'p,li,blockquote,figcaption,dt,dd,caption,td,th,h1,h2,h3,h4,h5,h6,article,section,main,div,body';
+      const skip = 'script,style,noscript,template,svg,canvas,code,pre,kbd,samp,textarea,input,select,option,form,button,nav,aside,footer,dialog,[contenteditable],[role="textbox"],[role="search"],[role="navigation"],[translate="no"],.notranslate,[hidden],[aria-hidden="true"],[data-cirrus-translation]';
+      const records = new Map(), byBlock = new WeakMap(), dirty = new Set(), batches = [];
+      let active = true, waiting, timer, id = 0, characters = 0;
+      function eligible(el) {
+        return el.isConnected && root.contains(el) && !el.closest(skip) && !el.isContentEditable &&
+          (!el.checkVisibility || el.checkVisibility({visibilityProperty:true, opacityProperty:true}));
       }
-      function keep(owner, attribute, source, read, write, spaced, includeBlank = false) {
-        if (!source || (!source.trim() && !includeBlank)) return;
-        let keys = known.get(owner);
-        if (!keys) known.set(owner, keys = new Map());
-        const oldID = keys.get(attribute), old = originals.get(oldID);
-        // Observer also hears our own writes. A translated value, or an
-        // unchanged request already in flight, is never translated again.
-        if (old && (source === old.translated || (source === old.source && old.pending))) return;
-        if (oldID) originals.delete(oldID);
-        const id = String(++nextID);
-        keys.set(attribute, id);
-        originals.set(id, { owner, attribute, source, read, write, spaced, translated: null, pending: true });
-        if (source.trim()) output.push({ id, text: source.trim() });
-        return id;
+      function read(el) {
+        if (!eligible(el)) return '';
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let value = '';
+        while (walker.nextNode() && value.length <= 4000) {
+          const node = walker.currentNode, parent = node.parentElement;
+          if (parent?.closest(block) === el && eligible(parent)) value += node.data;
+        }
+        value = value.replace(/\s+/g, ' ').trim();
+        return value.length <= 4000 && /\p{L}/u.test(value) ? value : '';
       }
-      function scan(scope, initial = false) {
-        if (!scope.isConnected || !(scope === root || root.contains(scope))) return;
-        function text(node) {
-          const parent = node.parentElement;
-          if (!parent || !eligible(node, '')) return;
-          const block = parent.closest(groupSelector);
-          const id = keep(node, '', node.textContent, () => node.isConnected ? node.textContent : null,
-            value => { node.textContent = value; }, true, !!block);
-          if (initial && id && block) {
-            if (!blocks.has(block)) blocks.set(block, []);
-            blocks.get(block).push({ id, text: node.textContent, anchor: parent === block ? 'false' : 'true' });
-          }
-        }
-        if (scope.nodeType === Node.TEXT_NODE) text(scope);
-        else {
-          const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) text(walker.currentNode);
-        }
-        if (scope.nodeType !== Node.ELEMENT_NODE) return;
-        const selector = 'input[placeholder],textarea[placeholder],input[type="button"],input[type="submit"],input[type="reset"]';
-        for (const element of [...(scope.matches(selector) ? [scope] : []), ...scope.querySelectorAll(selector)]) {
-          const attribute = element.hasAttribute('placeholder') ? 'placeholder' : 'value';
-          if (!eligible(element, attribute)) continue;
-          keep(element, attribute, element.getAttribute(attribute), () => element.isConnected ? element.getAttribute(attribute) : null,
-            value => { element.setAttribute(attribute, value); }, false);
+      function forget(entry) {
+        records.delete(entry.id);
+        byBlock.delete(entry.el);
+        entry.note?.remove();
+      }
+      function collect(scope, output) {
+        const el = scope.nodeType === Node.ELEMENT_NODE ? scope : scope.parentElement;
+        if (!el || el.closest('[data-cirrus-translation]')) return;
+        const nearest = el.closest(block);
+        for (const owner of [...(nearest ? [nearest] : []), ...el.querySelectorAll(block)]) {
+          const old = byBlock.get(owner), text = read(owner);
+          if (old && old.text === text && (!old.note || old.note.isConnected)) continue;
+          if (old) forget(old);
+          if (!text || characters + text.length > 100000 || id >= 1500) continue;
+          characters += text.length;
+          const key = String(++id), entry = { id:key, el:owner, text };
+          records.set(key, entry);
+          byBlock.set(owner, entry);
+          output.push({id:key, text});
         }
       }
-      scan(root, true);
-      const groups = [];
-      for (const [block, parts] of blocks) {
-        if (parts.filter(part => part.text.trim()).length < 2 || parts.map(part => part.text).join('').length > 4000) continue;
-        if (block.querySelector(skip + ',br,' + groupSelector)) continue;
-        if ([...block.querySelectorAll('*')].some(element => {
-          const style = getComputedStyle(element);
-          return !['inline', 'contents'].includes(style.display) || (!reader && style.visibility !== 'visible');
-        })) continue;
-        const id = 'group-' + groups.length;
-        for (const part of parts) originals.get(part.id).group = id;
-        groups.push({ id, parts });
-      }
-      blocks.clear();
+      const items = [];
+      collect(root, items);
       function flush() {
-        scheduled = false;
-        if (!live) return;
-        output = [];
-        const roots = [...dirty]; dirty.clear();
-        for (const scope of roots) {
-          if (roots.some(other => other !== scope && other.contains(scope))) continue;
-          scan(scope);
-        }
+        timer = null;
+        if (!active) return;
+        const output = [];
+        for (const entry of records.values()) if (!entry.el.isConnected) forget(entry);
+        for (const el of dirty) collect(el, output);
+        dirty.clear();
         if (!output.length) return;
-        const batch = { token, items: output };
-        if (waiting) { const answer = waiting; waiting = null; answer(batch); }
+        const batch = {token, items:output};
+        if (waiting) { const send = waiting; waiting = null; send(batch); }
         else batches.push(batch);
       }
-      function prune(scope) {
-        if (scope.isConnected) return;
-        const keys = known.get(scope);
-        if (keys) { for (const id of keys.values()) originals.delete(id); keys.clear(); }
-        for (const child of scope.childNodes) prune(child);
-      }
-      const observer = new MutationObserver(records => {
-        for (const record of records) {
-          if (record.type === 'childList') {
-            for (const node of record.addedNodes) dirty.add(node);
-            for (const node of record.removedNodes) prune(node);
-          } else dirty.add(record.target);
+      const observer = new MutationObserver(changes => {
+        for (const change of changes) {
+          const el = change.target.nodeType === 1 ? change.target : change.target.parentElement;
+          if (!el || el.closest('[data-cirrus-translation]')) continue;
+          if (change.type === 'childList') {
+            const nodes = [...change.addedNodes, ...change.removedNodes];
+            if (nodes.every(n => n.nodeType === 1 && n.hasAttribute('data-cirrus-translation'))) continue;
+            for (const node of change.addedNodes) if (node.nodeType === 1) dirty.add(node);
+            if (el.closest(block)) dirty.add(el.closest(block));
+          } else dirty.add(el);
         }
-        if (dirty.size && !scheduled) { scheduled = true; queueMicrotask(flush); }
+        if (dirty.size && !timer) timer = setTimeout(flush, 180);
       });
-      observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true,
-        attributeFilter: ['hidden', 'aria-hidden', 'style', 'class', 'open', 'translate', 'contenteditable', 'placeholder', 'value'] });
+      observer.observe(root, {subtree:true, childList:true, characterData:true, attributes:true,
+        attributeFilter:['hidden','aria-hidden','translate','contenteditable']});
       function restore() {
-        live = false;
+        active = false;
         observer.disconnect();
+        clearTimeout(timer);
         window.removeEventListener('pagehide', restore);
-        dirty.clear(); batches.length = 0;
-        if (waiting) { const answer = waiting; waiting = null; answer(null); }
-        for (const entry of originals.values()) {
-          if (entry.translated !== null && entry.read() === entry.translated) entry.write(entry.source);
-        }
-        originals.clear();
+        if (waiting) waiting(null);
+        waiting = null; dirty.clear(); batches.length = 0;
+        for (const entry of records.values()) entry.note?.remove();
+        records.clear();
+        if (window.__yabPageTranslation?.token === token) delete window.__yabPageTranslation;
       }
-      window.addEventListener('pagehide', restore, { once: true });
+      window.addEventListener('pagehide', restore, {once:true});
       window.__yabPageTranslation = {
-        token,
+        token, restore,
         next() {
-          if (!live) return Promise.resolve(null);
+          if (!active) return Promise.resolve(null);
           if (batches.length) return Promise.resolve(batches.shift());
           return new Promise(resolve => { waiting = resolve; });
         },
         apply(batch) {
-          if (!live) return;
-          const changed = new Set(batch.filter(({ id }) => {
-            const entry = originals.get(String(id));
-            return !entry || entry.read() !== entry.source;
-          }).map(({ id, group }) => group || originals.get(String(id))?.group));
-          for (const { id, text, exact, group } of batch) {
-            const entry = originals.get(String(id));
-            if (!entry) continue;
-            entry.pending = false;
-            if (entry.read() !== entry.source || (group && changed.has(group)) || !eligible(entry.owner, entry.attribute)) continue;
-            const leading = entry.spaced && !exact ? entry.source.match(/^\s*/)[0] : '';
-            const trailing = entry.spaced && !exact ? entry.source.match(/\s*$/)[0] : '';
-            entry.translated = leading + text + trailing;
-            entry.write(entry.translated);
+          if (!active) return;
+          for (const {id, text} of batch) {
+            const entry = records.get(String(id));
+            if (!entry || !text?.trim() || text.trim() === entry.text || read(entry.el) !== entry.text) continue;
+            const note = entry.note || document.createElement('span');
+            note.dataset.cirrusTranslation = token;
+            note.setAttribute('translate','no');
+            note.dir = 'auto';
+            note.style.cssText = 'display:block;margin:.38em 0 .66em;padding-inline-start:.75em;border-inline-start:2px solid #6993da88;opacity:.86;font:inherit;font-weight:400;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;';
+            note.textContent = text.trim();
+            if (!entry.note) entry.el.append(note);
+            entry.note = note;
           }
-        },
-        restore
+        }
       };
-      return { token, language: document.documentElement.lang || '', items, groups };
+      return {token, items, groups:[], language:document.documentElement.lang || ''};
     })()
     """#
 }
@@ -772,6 +758,7 @@ struct TranslatePageMenu: View {
         Button(translation.barTitle(for: tab)) { _ = browser.toggleTranslation() }
             .shortcut(.translatePage)
             .disabled(!translation.canTranslate(tab))
+        TranslationEngineMenu()
     }
 }
 

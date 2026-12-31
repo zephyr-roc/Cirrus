@@ -452,6 +452,7 @@ struct SiteControlsView: View {
             if facts.isSite {
                 Button("Clear Cookies and Data for \(IDN.shown(facts.site))…", mark: "yab.cookie") { clearData() }
                 Button(translationTitle, mark: "yab.translate") { translation.toggle(tab) }
+                TranslationEngineMenu()
                 Button("Copy Markdown Link", mark: "markdown") {
                     // A small window says it in its own corner.
                     if let link = LinkWindow.all.first(where: { $0.tab === tab }) { link.copyPage(markdown: true) }
