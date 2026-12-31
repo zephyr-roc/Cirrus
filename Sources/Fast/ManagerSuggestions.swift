@@ -807,3 +807,12 @@ extension Tab {
         """
     }
 }
+
+// The suggestion row is a value only. WebKit handles credential requests.
+struct ConditionalPasskey: Equatable {
+    let request: String
+    let id: String
+    let user: String
+    let provider: String
+    var detail: String { "Passkey · " + provider }
+}

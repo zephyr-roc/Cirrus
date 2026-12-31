@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 app="$PWD/build/Cirrus.app"
 out="$PWD/build/Cirrus.dmg"
 if [[ ! -d "$app" ]]; then
-    echo '请先运行 ./scripts/build.sh。' >&2
+    echo '请先运行 ./build.sh。' >&2
     exit 1
 fi
 tmp="$(mktemp -d "$PWD/build/dmg.XXXXXXXX")"

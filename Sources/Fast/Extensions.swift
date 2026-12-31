@@ -1480,12 +1480,10 @@ final class Extensions: NSObject, ObservableObject {
             // Installing was the consent: everything it asked for then is
             // granted each time it loads. Optional ones are asked for when
             // the extension asks.
-            for permission in found.requestedPermissions {
+            for permission in found.requestedPermissions where permission != .nativeMessaging {
                 context.setPermissionStatus(.grantedExplicitly, for: permission)
             }
-            context.setPermissionStatus(.grantedExplicitly, for: .nativeMessaging)
-            // What it may ask for later, as chosen when it was added: given
-            // now, or kept from it, nativeMessaging included.
+            context.setPermissionStatus(.deniedExplicitly, for: .nativeMessaging)
             applyChoices(context)
             // The sites it named, unless it was told to wait to be pressed,
             // and never the ones it was kept from.
@@ -3198,7 +3196,7 @@ final class Extensions: NSObject, ObservableObject {
     /// and the APIs yab answers for it (history, bookmarks…). One that adds
     /// any of them is asked about again. What yab itself added is left out.
     static func grants(_ found: WKWebExtension, in folder: URL) -> [String] {
-        let added = Set((try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent(".yab-added")))) as? [String] ?? [])
+        let added = Set<String>()
         let declared = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("manifest.json")))) as? [String: Any])?["permissions"] as? [String] ?? []
         let ours = Set(yabAnswered.map(\.0))
         var out = Set(found.requestedPermissions.map(\.rawValue).filter { !added.contains($0) })
@@ -3251,7 +3249,7 @@ final class Extensions: NSObject, ObservableObject {
     static func describe(_ found: WKWebExtension, in folder: URL, only: Set<String>? = nil) -> [String] {
         var out: [String] = []
         // Leaving out what yab itself added to the manifest.
-        let added = Set((try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent(".yab-added")))) as? [String] ?? [])
+        let added = Set<String>()
         var declared = Set(((try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("manifest.json")))) as? [String: Any])?["permissions"] as? [String] ?? [])
         var patterns = found.allRequestedMatchPatterns
         var permissions = Set(found.requestedPermissions.map(\.rawValue))
@@ -3266,6 +3264,8 @@ final class Extensions: NSObject, ObservableObject {
         }
         // Chrome's own, which yab answers itself.
         for (name, sentence) in Extensions.yabAnswered where declared.contains(name) { out.append(sentence) }
+        let explained = Set((webKitWords + yabAnswered).map { $0.0 })
+        for name in permissions.subtracting(explained).sorted() { out.append("Use the “\(name)” permission") }
         return out
     }
 
@@ -3305,7 +3305,7 @@ final class Extensions: NSObject, ObservableObject {
         var seen = Set(found.requestedPermissions.map(\.rawValue))
             .union((found.manifest["permissions"] as? [Any] ?? []).compactMap { $0 as? String })
         var out: [Extra] = []
-        for name in listed + webKit.sorted() where !seen.contains(name) && (webKit.contains(name) || yabAnswered.contains { $0.0 == name }) {
+        for name in listed + webKit.sorted() where name != "nativeMessaging" && !seen.contains(name) && (webKit.contains(name) || yabAnswered.contains { $0.0 == name }) {
             seen.insert(name)
             out.append(Extra(key: name, words: said[name] ?? "Use its “\(name)” permission", site: false))
         }
@@ -3353,7 +3353,7 @@ final class Extensions: NSObject, ObservableObject {
         // with the rest, whatever was kept from before extras() knew that.
         let required = context.webExtension.requestedPermissions
         var taken: [String] = []
-        for permission in context.webExtension.optionalPermissions where !required.contains(permission) {
+        for permission in context.webExtension.optionalPermissions where permission != .nativeMessaging && !required.contains(permission) {
             guard let on = choices[permission.rawValue] else { continue }
             context.setPermissionStatus(on ? .grantedExplicitly : .deniedExplicitly, for: permission)
             if !on { taken.append(permission.rawValue) }
@@ -3837,6 +3837,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissions permissions: Set<WKWebExtension.Permission>, in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext) async -> (Set<WKWebExtension.Permission>, Date?) {
+        guard !permissions.contains(.nativeMessaging) else { return ([], nil) }
         // Unticked when it was added, back when a box left unticked kept it
         // from the extension: kept from it without asking again.
         let choices = Extensions.choices(extensionContext.uniqueIdentifier)
@@ -3899,114 +3900,15 @@ extension Extensions: WKWebExtensionControllerDelegate {
     /// `runtime.sendNativeMessage`. To "yab", the APIs WebKit doesn't
     /// have, answered by this app. To anything else, a Chrome native
     /// messaging host installed on this Mac, spoken to the way Chrome would.
+    // Imported extensions run only inside WebKit. No native host or compatibility bridge.
     func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
-        if applicationIdentifier == nil || applicationIdentifier == ExtensionShims.application {
-            let reply = try await ExtensionShims.answer(message, from: extensionContext, owner: self)
-            guard WebKitIPCBoundary.allow([reply ?? NSNull()], "extension shim reply") else { throw WebKitIPCBoundary.error }
-            return reply
-        }
-        let id = extensionContext.uniqueIdentifier, host = applicationIdentifier!
-        do {
-            let reply = try await ExtensionNative.send(message, to: host, from: Extensions.chromeID(id), owner: extensionContext) { [weak self] in
-                Task { @MainActor in self?.macOSStopped(id) }
-            }
-            guard WebKitIPCBoundary.allow([reply ?? NSNull()], "native application reply") else { throw WebKitIPCBoundary.error }
-            if Extensions.onePasswordCalling(id, host) {
-                if Extensions.refusal(reply) { appUnreached(id, host: host) } else { appReached(id, host: host) }
-            }
-            return reply
-        } catch {
-            // Another extension of the same app, after macOS killed it once.
-            if ExtensionNative.stoppedByMacOS(host) { macOSStopped(id) }
-            // An extension asking an app that isn't there, over and over,
-            // a retry loop, is answered slowly once it has asked a dozen
-            // times in a second, so it can't swamp the browser.
-            let key = id + "→" + host, now = Date()
-            failures[key] = (failures[key] ?? []).filter { now.timeIntervalSince($0) < 1 } + [now]
-            if (failures[key]?.count ?? 0) > 12 { try? await Task.sleep(for: .seconds(1)) }
-            throw error
-        }
+        throw CocoaError(.featureUnsupported)
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for extensionContext: WKWebExtensionContext) async throws {
-        if port.applicationIdentifier == ExtensionSocket.name {
-            ExtensionSocket.connect(port, from: extensionContext.uniqueIdentifier)
-            return
-        }
-        if port.applicationIdentifier == ExtensionGroups.portName {
-            // The shared row's folders, told to the shared sign-in's alone.
-            if signIn == nil { ExtensionGroups.shared.connect(port, from: extensionContext.uniqueIdentifier) }
-            return
-        }
-        if port.applicationIdentifier == ExtensionReadingList.portName {
-            // Only an extension that may read the list hears it change.
-            guard ExtensionShims.allowed(extensionContext.uniqueIdentifier, context: extensionContext).contains("readingList") else {
-                port.disconnect()
-                return
-            }
-            ExtensionReadingList.connect(port, from: extensionContext.uniqueIdentifier)
-            return
-        }
-        if port.applicationIdentifier == ExtensionOmnibox.portName {
-            ExtensionOmnibox.shared.connect(port, from: ExtensionExternal.key(extensionContext.uniqueIdentifier, in: signIn))
-            return
-        }
-        if port.applicationIdentifier == ExtensionDebugger.portName {
-            ExtensionDebugger.shared.connect(port, from: ExtensionExternal.key(extensionContext.uniqueIdentifier, in: signIn))
-            return
-        }
-        if port.applicationIdentifier == ExtensionKeep.portName {
-            ExtensionKeep.hold(port, from: extensionContext.uniqueIdentifier)
-            return
-        }
-        // The port a worker's shim opens only to find what ports share; it
-        // lets go at once.
-        if port.applicationIdentifier == ExtensionShims.application { return }
-        // What web pages send it (externally_connectable).
-        if port.applicationIdentifier == ExtensionExternal.portName {
-            ExtensionExternal.shared.attach(port, extension: extensionContext.uniqueIdentifier, signIn: signIn)
-            return
-        }
-        let id = extensionContext.uniqueIdentifier, host = port.applicationIdentifier ?? ""
-        // 1Password's app says first thing whether it lets Yab in: that
-        // word only is read, not the rest of what goes over the port.
-        var first = true
-        let heard: ((Any) -> Void)? = Extensions.onePasswordCalling(id, host) ? { [weak self] message in
-            guard first else { return }
-            first = false
-            if Extensions.refusal(message) { self?.appUnreached(id, host: host) } else { self?.appReached(id, host: host) }
-        } : nil
-        do {
-            try ExtensionNative.connect(port, from: Extensions.chromeID(id), owner: extensionContext, heard: heard, killed: { [weak self] in
-                Task { @MainActor in self?.macOSStopped(id) }
-            }) { [weak self] ending in
-                guard let self, Extensions.refused(ending) else { return }
-                // 1Password's is said in words on its row in Settings.
-                if self.appUnreached(id, host: host) { return }
-                let said = ending.last.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.fragmentsAllowed]) }
-                    .map { String(decoding: $0.prefix(240), as: UTF8.self) } ?? "nothing"
-                self.noteError("\(host) wouldn't talk to Yab: \(said)", for: id)
-            }
-        } catch {
-            appUnreached(id, host: host)
-            if ExtensionNative.stoppedByMacOS(host) { macOSStopped(id) }
-            // Chrome tells a missing app through the port's onDisconnect,
-            // where the extension reads runtime.lastError. Thrown here,
-            // WebKit sets lastError before anything can read it and logs it
-            // as unchecked, an error on the extension's card each time
-            // Bitwarden looks for its desktop app (every ten seconds). The
-            // port is taken and let go of with the reason instead.
-            let why = error.localizedDescription
-            DispatchQueue.main.async { ExtensionNative.end(port, saying: why) }
-        }
+        throw CocoaError(.featureUnsupported)
     }
 
-    // MARK: - 1Password's app
-
-    /// A host that wouldn't talk to this browser: 1Password's says so,
-    /// BrowserVerificationFailed (UnknownBrowser for one not added in the
-    /// app), and its extension lets go of it; another may just stop by
-    /// itself at once.
     nonisolated static func refused(_ ending: ExtensionNative.Ending) -> Bool {
         refusal(ending.last) || ending.byItself && ending.after < 15
     }
