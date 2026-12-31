@@ -19,32 +19,30 @@ jobs:
           persist-credentials: false
       - name: Exercise installed Safari extension import and site permissions
         run: |
-          xcrun swiftc -parse-as-library -target x86_64-apple-macosx15.4 Sources/Fast/SafariExtensionCatalog.swift scripts/TestSafariImport.swift -o "$RUNNER_TEMP/check"
+          xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx15.4" Sources/Fast/SafariExtensionCatalog.swift scripts/TestSafariImport.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
       - name: Check bilingual rendering in WebKit and provider contracts
         run: |
-          xcrun swiftc -parse-as-library -target x86_64-apple-macosx15.4 Sources/Fast/TranslationService.swift scripts/TestTranslation.swift -o "$RUNNER_TEMP/translate"
+          xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx15.4" Sources/Fast/TranslationService.swift scripts/TestTranslation.swift -o "$RUNNER_TEMP/translate"
           "$RUNNER_TEMP/translate"
       - name: Verify WebKit-only sources
         run: bash scripts/check-webkit.sh
   compile:
+    name: Apple silicon release (arm64)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Cross-compile only the arm64 executable on the same Xcode image as verification.
     runs-on: macos-26-intel
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x86_64]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Build for ${{ matrix.arch }}
-        run: bash scripts/compile.sh "${{ matrix.arch }}"
+      - name: Compile optimized arm64 executable
+        run: bash scripts/compile.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.arch }}
-          path: build/${{ matrix.arch }}/Fast
+          name: arm64
+          path: build/arm64/Fast
           if-no-files-found: error
           retention-days: 2
   package:
@@ -57,8 +55,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          path: build
-      - name: Assemble, sign and check both slices
+          name: arm64
+          path: build/arm64
+      - name: Assemble, sign and verify arm64 app
         run: bash build.sh --assemble
       - name: Create, mount and verify DMG
         run: bash scripts/package-dmg.sh
@@ -93,7 +92,9 @@ jobs:
           tag="v$version-cirrus.$GITHUB_RUN_NUMBER"
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           cat > notes.md <<'NOTES'
-          Universal macOS 15.4+ app for Apple silicon and Intel. Drag Cirrus to Applications.
+          Apple silicon only (arm64), macOS 15.4 or later. Drag Cirrus to Applications.
+          Built in Release mode with Swift size optimization and linker dead-code stripping.
+          For Intel Macs, use the [last universal build](https://github.com/zephyr-roc/Cirrus/releases/tag/v0.69.0-cirrus.8).
 
           The macOS app uses system WebKit. Under Settings → Extensions → Add, choose Import from Safari or select a folder with manifest.json. Review permissions in Cirrus. Safari permissions, logins and native companion apps stay separate.
 
@@ -103,7 +104,7 @@ jobs:
           NOTES
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" Cirrus.dmg Cirrus.dmg.sha256 --target "$GITHUB_SHA" --latest \
-              --title "Cirrus $version · build $GITHUB_RUN_NUMBER" --notes-file notes.md
+              --title "Cirrus $version · Apple silicon · build $GITHUB_RUN_NUMBER" --notes-file notes.md
           fi
           gh release download "$tag" -p 'Cirrus.dmg*' -D verified
           cmp Cirrus.dmg.sha256 verified/Cirrus.dmg.sha256

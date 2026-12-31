@@ -12,7 +12,7 @@ An independent macOS browser derived from [Yab 0.69.0](https://github.com/yetano
 
 ## Building
 
-Use a Mac running macOS 15.4 or later with Xcode 26 or newer. Run ./build.sh followed by ./scripts/package-dmg.sh. The result is build/Cirrus.dmg.
+Run `./build.sh` followed by `./scripts/package-dmg.sh` with Xcode 26 or newer. The resulting `build/Cirrus.dmg` runs on Apple silicon Macs with macOS 15.4 or later. Both local builds and CI use the arm64 Release configuration, Swift `-Osize` and linker `-dead_strip`. The Intel-compatible [universal build](https://github.com/zephyr-roc/Cirrus/releases/tag/v0.69.0-cirrus.8) remains available.
 
 Upstream development documentation, mobile clients and benchmark fixtures describe Yab. The desktop distribution uses the Swift package and scripts in this fork. See LICENSE, NOTICE, TRADEMARKS.md and THIRD_PARTY_NOTICES.md for attribution. The Mac app uses SF Symbols in place of the separately licensed Central Icon System assets.
 
@@ -38,4 +38,4 @@ The engine menu opens a small native dialog for credentials. Keys are stored in 
 
 ## Releases
 
-Pushes to main and manual runs build both architectures, check WebKit, then publish a mounted and verified universal [Cirrus.dmg](https://github.com/zephyr-roc/Cirrus/releases/latest) with its SHA-256 checksum. A pull request runs checks without release permissions. The download is ad hoc signed and has no Apple notarization.
+Pushes to main and manual runs build the Apple silicon app, check WebKit, then mount and verify [Cirrus.dmg](https://github.com/zephyr-roc/Cirrus/releases/latest) before publishing it with its SHA-256 checksum. The workflow checks that the executable contains only arm64 and verifies the downloaded release again. A pull request runs checks without release permissions. The download is ad hoc signed and has no Apple notarization.

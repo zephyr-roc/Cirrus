@@ -13,18 +13,17 @@ VERSION="$(tr -d '[:space:]' <VERSION)"
 BUILD="$(date +%Y%m%d%H%M)"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 mkdir -p "$SCRATCH"
-if [[ $# -eq 0 ]]; then
-    for arch in arm64 x86_64; do
-        scripts/compile.sh "$arch"
-    done
-fi
+case "${1:-}" in
+    "") scripts/compile.sh ;;
+    --assemble) ;;
+    *) echo "Usage: ./build.sh [--assemble]" >&2; exit 2 ;;
+esac
+test "$(lipo -archs build/arm64/Fast)" = arm64
 rm -rf "$APP"
 out="$APP/Contents/Resources"
 mkdir -p "$APP/Contents/MacOS" "$out"
-lipo -create build/arm64/Fast build/x86_64/Fast -output "$APP/Contents/MacOS/Cirrus"
-chmod 755 "$APP/Contents/MacOS/Cirrus"
-strip -x "$APP/Contents/MacOS/Cirrus"
-lipo "$APP/Contents/MacOS/Cirrus" -verify_arch arm64 x86_64
+install -m 755 build/arm64/Fast "$APP/Contents/MacOS/$NAME"
+strip -S -x "$APP/Contents/MacOS/$NAME"
 mkdir -p "$SCRATCH/Cirrus.iconset"
 xcrun swift scripts/CirrusIcon.swift "$SCRATCH/Cirrus.iconset"
 iconutil -c icns "$SCRATCH/Cirrus.iconset" -o "$out/Cirrus.icns"
@@ -163,7 +162,7 @@ enum Links {
 SWIFT
 printf '%s\n' '["AppIntent","AppEntity"]' > "$INTENTS/protocols.json"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
-TRIPLE="$(uname -m)-apple-macosx$MINIMUM"
+TRIPLE="arm64-apple-macosx$MINIMUM"
 # One spelling of the source for the compiler's constant values and the
 # processor's list, which matches them by path: in a tree reached through a
 # symlink (the farm's rev trees, /Users/Shared/yab-lanes) $PWD and the
@@ -188,6 +187,8 @@ test -s "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --sign - --entitlements yab.entitlements "$APP"
 codesign --verify --strict --deep --verbose "$APP"
+test "$(lipo -archs "$APP/Contents/MacOS/$NAME")" = arm64
+stat -f 'Signed arm64 executable: %z bytes' "$APP/Contents/MacOS/$NAME"
 otool -L "$APP/Contents/MacOS/$NAME" > build/libraries.txt
 grep -q '/WebKit.framework/' build/libraries.txt
 if grep -Ei 'chromium|yabcore|libcef' build/libraries.txt ||

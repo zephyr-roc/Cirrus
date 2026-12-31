@@ -1,13 +1,20 @@
 #!/bin/bash
 set -euo pipefail
-arch="$1"
-case "$arch" in arm64|x86_64) ;; *) exit 2 ;; esac
-mkdir -p "build/$arch"
-args=(--arch "$arch" -c debug --scratch-path ".build/$arch" -j 3)
-swift build --product Fast "${args[@]}" -Xswiftc -gnone -Xswiftc -suppress-warnings -Xswiftc -driver-batch-count -Xswiftc 12 \
-    >"build/$arch/compile.log" 2>&1 || {
-    grep -E "error:|fatal:" "build/$arch/compile.log" | sort -u | head -200 || tail -60 "build/$arch/compile.log"
-    exit 1
-}
-cp "$(swift build "${args[@]}" --show-bin-path)/Fast" "build/$arch/Fast"
-lipo "build/$arch/Fast" -verify_arch "$arch"
+cd "$(dirname "$0")/.."
+if [[ $# -gt 1 || ${1:-arm64} != arm64 ]]; then
+    echo "Usage: scripts/compile.sh [arm64]" >&2
+    exit 2
+fi
+
+out=build/arm64
+mkdir -p "$out"
+args=(--arch arm64 -c release --scratch-path .build/arm64 -j 3)
+# Keep the large desktop target in batches to limit peak compiler memory on CI.
+echo "Compiling Fast for arm64 (Release, -Osize, -dead_strip)"
+swift build --product Fast "${args[@]}" -debug-info-format none \
+    -Xswiftc -Osize -Xlinker -dead_strip \
+    -Xswiftc -no-whole-module-optimization -Xswiftc -enable-batch-mode \
+    -Xswiftc -driver-batch-count -Xswiftc 12 2>&1 | tee "$out/compile.log"
+cp "$(swift build "${args[@]}" --show-bin-path)/Fast" "$out/Fast"
+test "$(lipo -archs "$out/Fast")" = arm64
+stat -f 'Linked arm64 executable: %z bytes' "$out/Fast"
