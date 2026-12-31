@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -73,7 +74,6 @@ enum Leaving {
     static func quit(_ done: @escaping (_ leave: Bool, _ asked: Bool) -> Void) {
         let before = shown
         let held = BrowserWindows.shared.browsers.flatMap(\.pagesHeld)
-        if Store.testing { FileHandle.standardError.write(Data("yab: Leaving.quit asks \(held.count) pages, \(held.filter { $0.builtPage is ChromiumPage }.count) Chromium\n".utf8)) }
         each(held, closing: false) { leave in
             if Store.testing { FileHandle.standardError.write(Data("yab: Leaving.quit answered leave=\(leave) asked=\(shown != before)\n".utf8)) }
             done(leave, shown != before)
@@ -133,23 +133,12 @@ enum Leaving {
     /// this call, when none of them has anything to say.
     /// `closing` false asks a Chromium page and leaves it open (Yab quitting).
     static func each(_ tabs: [Tab], closing: Bool = true, done: @escaping (Bool) -> Void) {
-        // Chromium gathers non-destructive native approvals after WebKit's
-        // group agrees, then commits every exact native document together.
-        // A view without a native document has no beforeunload or user input;
-        // preserve the ordinary synchronous close for those unbuilt pages.
-        let chromium = tabs.filter { !$0.gone && ($0.builtPage as? ChromiumPage)?.remoteID != nil }
-        guard chromium.isEmpty else {
-            return eachWebKit(tabs) { leave in leave ? eachChromium(chromium, closing: closing, done: done) : done(false) }
-        }
         eachWebKit(tabs, done: done)
     }
 
     private static func eachWebKit(_ tabs: [Tab], done: @escaping (Bool) -> Void) {
         // Another remote engine's unload prompt is not asked here yet: its page
         // goes as a page with nothing to say did before.
-        if let remote = tabs.first(where: { !$0.gone && $0.builtPage != nil && $0.engineKind != .webKit && !($0.builtPage is ChromiumPage) }) {
-            WebKitOnly.note("Unload prompts", engine: remote.engineKind)
-        }
         let pages = tabs.compactMap { $0.gone ? nil : $0.webKitOnly("WebKit unload prompts", build: false) }
         guard !pages.isEmpty else { return done(true) }
         var left = pages.count
@@ -188,20 +177,6 @@ enum Leaving {
 
     /// May this page be replaced by the other engine? Asks and never closes.
     /// `each` can't be used for a Chromium page: its batch commits the close.
-    static func askForSwitch(_ tab: Tab) async -> EngineSwitchApproval.Page {
-        guard !tab.gone else { return .stay }
-        if let chromium = tab.builtPage as? ChromiumPage { return await askChromiumForSwitch(tab, chromium) }
-        guard let web = tab.webKitOnly("WebKit unload prompts", build: false) else { return .leave }
-        let id = ObjectIdentifier(web)
-        switchAsked.insert(id)
-        let leave = await withCheckedContinuation { done in
-            ask(web) { done.resume(returning: $0) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-            MainActor.assumeIsolated { _ = switchAsked.remove(id) }
-        }
-        return leave ? .leave : .stay
-    }
 
     /// Yab's own Leave card on the tab, for typed text the page didn't ask
     /// about. Nil when the tab has no window to ask in.
@@ -223,14 +198,6 @@ enum Leaving {
         for heard in wait.heard { heard(leave) }
     }
 
-    static func withdrawChromium(_ page: ChromiumPage) {
-        guard let wait = waits[ObjectIdentifier(page)] else { return }
-        wait.dropped = true
-        let withdraw = wait.withdraw
-        wait.withdraw = nil
-        withdraw?()
-        finish(page, false)
-    }
 
     /// The page's question, from WebKit: on the card of its tab, brought to
     /// the front, after any other page's question still up.

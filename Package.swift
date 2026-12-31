@@ -1,12 +1,11 @@
 // swift-tools-version: 6.0
+// Modified for Cirrus. WebKit is the only page engine.
 import PackageDescription
 
 let package = Package(
     name: "Fast",
     platforms: [.macOS("15.4")],
     targets: [
-        .target(name: "YabCoreClient", path: "YabCore/Client/Sources/YabCoreClient",
-                swiftSettings: [.swiftLanguageMode(.v5)]),
         // What syncs between your Macs and iPhone, and how two copies of it
         // become one (PLAN-sync.md). No AppKit, no UIKit: the iPhone app
         // takes the same module.
@@ -58,15 +57,9 @@ let package = Package(
             path: "Sources/YabUpdater",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        .target(
-            name: "NativeTextInput",
-            path: "Sources/NativeTextInput",
-            publicHeadersPath: "include",
-            linkerSettings: [.linkedFramework("AppKit")]
-        ),
         .executableTarget(
             name: "Fast",
-            dependencies: ["SyncKit", "YabDesign", "YabStore", "MailCore", "YabUpdate", "YabCoreClient", "NativeTextInput"],
+            dependencies: ["SyncKit", "YabDesign", "YabStore", "MailCore", "YabUpdate"],
             path: "Sources/Fast",
             // Same reasoning as the canvas app next door: the whole interface is
             // main-thread by nature, and Swift 6's strict isolation buys nothing

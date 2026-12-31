@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 import WebKit
 
@@ -505,7 +506,6 @@ enum LiveReader {
 
     @MainActor
     private static func request(_ url: URL, accept: String, store: WKWebsiteDataStore) async throws -> URLRequest {
-        await ChromiumDRMCookies.beforeSending(to: url, from: store)
         let cookies: [HTTPCookie] = try await withCheckedThrowingContinuation { done in
             var answered = false
             store.httpCookieStore.getAllCookies { cookies in

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import YabStore
 import AppKit
 import CryptoKit
@@ -406,14 +407,7 @@ final class WebPush: NSObject {
 
     /// A worker in Chromium, through the helper (YabCore/src/site_push.inc).
     private static func toChromium(profile: String, origin: String, scope: String, text: String) async -> Bool {
-        guard let core = try? await ChromiumProcess.shared.connection() else { return false }
-        _ = try? await core.openProfile(profile, privateMode: false)
-        await ChromiumPermissions.opened(profile, core: core)
-        await ChromiumClearingDebt.settle(profile, core: core)
-        let reply = try? await core.request("push.deliver", params: [
-            "profile": .string(profile), "origin": .string(SiteNotices.webKitOrigin(origin)),
-            "scope": .string(scope), "data": .string(text)])
-        return reply?["delivered"] == .bool(true)
+        return false
     }
 
     /// WebKit's door for a push, the one Safari's daemon uses: the worker
@@ -517,15 +511,7 @@ final class PushRelay: NSObject, WKScriptMessageHandlerWithReply, PageScriptRepl
     /// helper's word. Its space's store names the subscription, as WebKit's
     /// does, so the site keeps it whichever engine shows it.
     func receive(_ message: PageScriptMessage, reply: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
-        MainActor.assumeIsolated {
-            let source = message.frame.origin
-            let origin = Browser.origin(scheme: source.scheme, host: source.host, port: source.port)
-            guard let page = message.sourceView as? ChromiumPage, !page.privateMode, let store = page.navigationTab?.pageStore else {
-                return reply(["error": "NotSupportedError", "message": "Push isn't available here."], nil)
-            }
-            handle(message.body, origin: origin, store: store.isPersistent ? .some(store.identifier?.uuidString) : nil,
-                   profile: page.profile, reply)
-        }
+        reply(["error": "NotSupportedError"], nil)
     }
 
     /// `store`: nil where nothing is kept, a private window.

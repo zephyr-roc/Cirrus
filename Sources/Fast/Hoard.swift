@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import AppKit
 import Combine
@@ -575,7 +576,7 @@ final class Hoard: ObservableObject {
         // response supply its filename when none was ever received.
         let retryName = browser?.downloadNames[fetch.id] ?? browser?.downloadFiles[fetch.id]?.lastPathComponent
         guard data != nil || request != nil,
-              let download, download.sourceView != nil || browser?.active?.builtPage != nil || (download is ChromiumDownload && data == ChromiumDownload.resumeMark),
+              let download, download.sourceView != nil || browser?.active?.builtPage != nil,
               let i = fetches.firstIndex(where: { $0.id == fetch.id }) else { return }
         fetches[i].failed = false
         fetches[i].paused = false
@@ -624,7 +625,6 @@ final class Hoard: ObservableObject {
     func dismiss(_ fetch: Fetch) {
         if fetch.failed { browser?.discardPart(of: fetch.id) }
         // Nothing will resume it now: a closed source kept for it can go.
-        if let chromium = downloads[fetch.id] as? ChromiumDownload { ChromiumProcess.shared.letGo(chromium) }
         forget(fetch.id)
         fetches.removeAll { $0.id == fetch.id }
         if !fetches.contains(where: \.failed) { unseen = false }

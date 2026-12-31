@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import ImageIO
 import SwiftUI
@@ -156,7 +157,7 @@ enum FeedbackSheet {
         guard let content = window.contentView else { return nil }
         var pages: [NSView] = []
         func look(_ view: NSView) {
-            if view is PageView || view is ChromiumPage { pages.append(view); return }
+            if view is PageView { pages.append(view); return }
             view.subviews.forEach(look)
         }
         look(content)

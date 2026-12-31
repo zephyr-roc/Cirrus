@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 
 /// A failed, uncommitted GET may be replayed once per restored network path.
@@ -14,8 +15,7 @@ struct DNSRetry {
         ready = false
         guard let request, (request.httpMethod ?? "GET").uppercased() == "GET",
               request.httpBody == nil, request.httpBodyStream == nil,
-              let url = request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              !ChromiumOAuthRedirect.matches(url) else { return }
+              let url = request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         self.request = request
     }
 

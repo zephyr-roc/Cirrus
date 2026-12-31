@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import WebKit
 import ObjectiveC
 
@@ -101,7 +102,6 @@ extension Browser {
 
 extension PageHandle {
     func webKitOnlyFetched(_ fetching: [URL?]) -> Bool {
-        if let chromium = self as? ChromiumPage { return chromium.onlyFetched(fetching) }
         guard let webKit else { return false }
         let list = webKit.backForwardList
         guard list.backItem == nil, list.forwardItem == nil else { return false }

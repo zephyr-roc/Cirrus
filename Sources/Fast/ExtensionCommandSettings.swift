@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 
 /// Settings › Shortcuts, after Yab's own: each extension's commands in a
@@ -94,9 +95,6 @@ struct ExtensionCommandRow: View {
     /// runs in Chromium, and gives a command only the keys
     /// chrome://extensions/shortcuts can record.
     static func clash(_ hotkey: Hotkey, entry: Extensions.CommandEntry, command: AnyObject?) -> Keymap.Clash? {
-        if entry.chromium, ChromiumExtensionCommands.stored(hotkey) == nil {
-            return .refused("Chrome doesn't give extension commands this key.")
-        }
         return Keymap.shared.clash(hotkey, for: nil, command: command, extensionCommand: entry.chromium ? entry.id : nil)
     }
 

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 
 /// Input hints belong to the page that owns the authenticated focus relay.
@@ -8,25 +9,3 @@ protocol PageInputContent: AnyObject {
 }
 
 extension PageView: PageInputContent {}
-
-extension ChromiumPage: NSTextContent, PageInputContent {
-    func updateInputContent(_ kind: String?) {
-        switch kind {
-        case "email": contentType = .emailAddress
-        case "username": contentType = .username
-        case "password": contentType = .password
-        case "new-password": contentType = .newPassword
-        case "code": contentType = .oneTimeCode
-        case "phone": contentType = .telephoneNumber
-        case "text": contentType = nil
-        default: contentType = .URL
-        }
-    }
-
-    func resetNativeTextInput() {
-        discardNativeComposition()
-        nativeText = nil
-        contentType = .URL
-        inputContext?.invalidateCharacterCoordinates()
-    }
-}

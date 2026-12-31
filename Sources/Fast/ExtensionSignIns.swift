@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 import WebKit
 import Combine
@@ -141,7 +142,7 @@ extension Extensions {
     /// storage and account from before, after a sign-out or removal there.
     static func restingInChromium(_ store: WKWebsiteDataStore) -> Set<String> {
         guard PageEngineFactory.chromiumEnabled, store.isPersistent else { return [] }
-        return ChromiumExtensions.inChromium(profile: ChromiumPersistentProfiles.profile(store: store, placement: Space.firstID))
+        return []
     }
 
     /// Removed or turned off in Chromium: off in the WebKit list too, so a
@@ -167,7 +168,6 @@ extension Extensions {
         // What Chromium changed comes first: they start where it left off.
         for extensions in waking {
             inTurn {
-                await ChromiumExtensions.bringStorageHome(signIn: extensions.signIn)
                 await extensions.launch()
             }
         }

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import WebKit
 
@@ -590,7 +591,7 @@ final class StageView: NSView {
         // Chromium page too: left to the carry below, its half grew empty
         // beside it until the divider was let go (feedback #1900).
         if device == nil, Self.geometryFollowing, Self.follows,
-           tracking || trackingPreview, let web = wanted, web is WKWebView || web is ChromiumPage {
+           tracking || trackingPreview, let web = wanted, web is WKWebView {
             trackingPreview = rect != nil
             shifted = .zero
             follow(from: web.frame, to: target, duration: duration)
@@ -937,11 +938,6 @@ final class StageView: NSView {
     }
 
     private func stillKey(_ view: NSView) -> PageStills.Key? {
-        if let page = view as? ChromiumPage {
-            guard PageStills.on, window != nil, held == nil, previewing == nil,
-                  device == nil, !away, !page.media.fullscreen, !inspecting else { return nil }
-            return PageStills.key(page, on: self)
-        }
         guard let web = view as? WKWebView else { return nil }
         guard PageStills.on, web is PageView, window != nil, held == nil, previewing == nil,
               device == nil, !away, web.fullscreenState == .notInFullscreen, !inspecting else { return nil }
@@ -1007,16 +1003,6 @@ final class StageView: NSView {
         }
     }
 
-    private func picture(_ page: ChromiumPage, of owner: Tab.ID) {
-        guard let key = stillKey(page), page.superview === self,
-              abs(page.frame.width - bounds.width) < 0.5, abs(page.frame.height - bounds.height) < 0.5 else { return }
-        let shy = page.privateMode
-        // Asked here, not on the next turn: the page leaving this stage queues
-        // its hide when it goes (ChromiumPage.syncGeometry), and Chromium
-        // pictures a page only while it is shown. Asked first, the picture
-        // reaches the helper ahead of the hide, which waits for it.
-        PageStills.shared.take(page, owner: owner, key: key, shy: shy)
-    }
 
     /// The page on show moved, scrolled or loaded: pictured again once it
     /// has been still for `delay`, no more than once every two seconds.
@@ -1046,10 +1032,6 @@ final class StageView: NSView {
             guard let owner = self.owner, owner == self.refreshFor, let view = self.wanted,
                   self.awaitingPaint == nil, self.leaving == nil, self.still == nil else { return }
             self.refreshed = now
-            if let page = view as? ChromiumPage {
-                if !page.media.report.playing && !page.media.report.audible { self.picture(page, of: owner) }
-                return
-            }
             guard let web = view as? WKWebView else { return }
             // Not while its video or sound plays: the picture is a whole
             // page painted at full size by the page's process, and with a
@@ -1100,18 +1082,6 @@ final class StageView: NSView {
 
     /// A Chromium page comes with no still: its renderer draws by itself, so
     /// it goes on the stage as it is, ahead of the switch, and on screen now.
-    static func earlyChromium(from left: Tab?, to coming: Tab, single: Bool) -> StageView? {
-        guard single, let left, left.id != coming.id, let leftPage = left.builtPage,
-              let stage = leftPage.superview as? StageView, stage.shows == left.id, stage.wanted === leftPage,
-              let page = coming.builtPage as? ChromiumPage, page.superview == nil,
-              !coming.asleep, !coming.isBlank, !coming.gone, !coming.floating, coming.device == nil,
-              coming.failure == nil, coming.untrusted == nil, coming.cover == nil else { return nil }
-        stage.flushing = true
-        stage.show(page, of: coming.id, tab: coming)
-        stage.flushing = false
-        CATransaction.flush()
-        return stage
-    }
 
     /// The tab `Browser.open` is about to put in front, or a sleeping one
     /// `select` wakes there (feedback #278), which `show` takes in at once
@@ -1351,8 +1321,7 @@ final class StageView: NSView {
         // when its tab comes back (PageStills). Not one that was still
         // waiting to draw: what it shows is not yet itself.
         if turned, !wasWaiting, let left {
-            if let page = old as? ChromiumPage { picture(page, of: left) }
-            else if let web = old as? WKWebView { picture(web, of: left) }
+            if let web = old as? WKWebView { picture(web, of: left) }
         }
         wanted = page
         // A veil is for the page it was put over, not the one coming.
@@ -1473,13 +1442,6 @@ final class StageView: NSView {
                 StageView.afterNextDrawing(web, requirePaint: true) { reveal(true) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.paintWait) { reveal(false) }
-        } else if let remote = page as? ChromiumPage, still != nil, remote.superview === self {
-            let reveal = { [weak self, weak remote] (painted: Bool) in
-                guard let self, let remote, self.pageTurns == generation, self.wanted === remote else { return }
-                self.liftStill(to: nil, painted: painted)
-            }
-            remote.afterNextFrame { reveal($0) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.paintWait) { reveal(false) }
         } else if still != nil {
             // Put up for a page that didn't stay here after all.
             liftStill(to: nil, painted: false)
@@ -1521,15 +1483,14 @@ final class StageView: NSView {
         // A Chromium page's own full screen lends it to a window of Yab's
         // own the same way (ChromiumPage+Media.swift).
         let lent: Bool = if let web = wanted as? WKWebView { web.fullscreenState != .notInFullscreen }
-            else { (wanted as? ChromiumPage)?.media.fullscreen == true }
+            else { false }
         if lent {
             // Another tab's page still here would show under this tab's
             // name (#937). WebKit's placeholder, the docked inspector and
             // the page stepping off stay. Another Chromium tab's placeholder,
             // its page in full screen too, goes: a click on it would give
             // back the other tab's screen.
-            let stand = (wanted as? ChromiumPage)?.media.placeholder
-            for view in subviews where view !== wanted && view !== leaving && (view is WKWebView && !Self.isInspector(view) || view is ChromiumPage || view is ChromiumFullscreenPlaceholder && view !== stand) {
+            for view in subviews where view !== wanted && view !== leaving && view is WKWebView && !Self.isInspector(view) {
                 view.removeFromSuperview()
             }
             // A Chromium page leaves its placeholder here (#1214): kept at
@@ -1623,10 +1584,6 @@ final class StageView: NSView {
                 scaled = scale
                 scaledPage = web
             }
-        } else if let chromium = wanted as? ChromiumPage, let device, held == nil {
-            let rect = device.frame(in: bounds.size)
-            frame = CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
-            chromium.emulate(device, scale: device.width > 0 ? rect.width / device.width : 1)
         }
         if held != nil, tracking || following, !docked, device == nil,
            Self.geometryFollowing, Self.follows, let old, old != bounds {
@@ -1635,7 +1592,7 @@ final class StageView: NSView {
         }
         let before = wanted.frame.size
         if sidebarPin != pinned, let old, old != bounds,
-           wanted is WKWebView || wanted is ChromiumPage {
+           wanted is WKWebView {
             let web = wanted
             pinned = sidebarPin
             stopFollowing()
@@ -1750,7 +1707,7 @@ final class StageView: NSView {
     private var nativeLag: CFTimeInterval = 1.0 / 60
 
     private func follow(from old: CGRect, to target: CGRect? = nil, duration: CFTimeInterval? = nil) {
-        guard StageView.follows, let held, wanted is WKWebView || wanted is ChromiumPage else { return }
+        guard StageView.follows, let held, wanted is WKWebView else { return }
         let target = target ?? bounds
         let duration = duration ?? (tracking ? 0 : Reshape.duration)
         // Laid out again on the way, the page carried afresh from where
@@ -1879,8 +1836,6 @@ final class StageView: NSView {
     private static func afterViewportPaint(_ page: NSView, _ done: @escaping () -> Void) {
         if let web = page as? WKWebView {
             afterNextDrawing(web, requirePaint: true, done)
-        } else if let chromium = page as? ChromiumPage {
-            chromium.afterViewportPaint(done)
         }
     }
 
@@ -2072,7 +2027,6 @@ final class StageView: NSView {
         followLink?.invalidate()
         followLink = nil
         (resizingPage as? WKWebView)?.viewDidEndLiveResize()
-        (resizingPage as? ChromiumPage)?.cancelViewportPaint()
         resizingPage = nil
         guard let step = follower else { return }
         followTurn += 1

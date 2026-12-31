@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 import WebKit
 
@@ -57,7 +58,6 @@ final class EngineSwitchDocument {
             // tab at load finish could remove them or use a held old URL.
             PageScripts.fit(controller, controller.userScripts.filter { $0 !== script })
         } else {
-            (page as? ChromiumPage)?.refreshEngineSwitchScripts()
         }
     }
 

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 
 // One list of extensions, whichever engine draws the page.
@@ -45,7 +46,7 @@ enum ExtensionOneList {
 
     /// Whether Chromium can hold this entry.
     static func crosses(_ item: Installed) -> Bool {
-        (item.fromStore || item.source != nil) && ChromiumExtensions.validID(item.id)
+        false
     }
 
     /// Folder installs keep their WebKit runtime for their popup and developer

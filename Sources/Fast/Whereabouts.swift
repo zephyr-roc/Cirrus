@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import CoreLocation
 import Foundation
 import WebKit
@@ -96,7 +97,6 @@ final class Whereabouts: NSObject, CLLocationManagerDelegate {
                 let moved = self.servicesOff == on
                 self.readOnce = true
                 self.servicesOff = !on
-                if moved { ChromiumGeolocation.answerChanged() }
                 self.answerWaiting()
             }
         }
@@ -139,7 +139,6 @@ final class Whereabouts: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         MainActor.assumeIsolated {
             if !known { nowKnown() }
-            ChromiumGeolocation.answerChanged()
             answerWaiting()
             if readOnce { readServices() }
         }
@@ -232,7 +231,6 @@ final class Whereabouts: NSObject, CLLocationManagerDelegate {
     }
 
     private func tell(_ location: CLLocation) {
-        if chromiumWatching { ChromiumGeolocation.tell(location) }
         guard webKitWatching, let geolocation,
               let changed = Self.fn("WKGeolocationManagerProviderDidChangePosition", (@convention(c) (Ref, Ref) -> Void).self)
         else { return }
@@ -256,7 +254,6 @@ final class Whereabouts: NSObject, CLLocationManagerDelegate {
     }
 
     private func fail(_ message: String) {
-        if chromiumWatching { ChromiumGeolocation.fail(message, denied: refused) }
         guard webKitWatching, let geolocation else { return }
         if let failed = Self.fn("WKGeolocationManagerProviderDidFailToDeterminePositionWithErrorMessage", (@convention(c) (Ref, Ref) -> Void).self),
            let make = Self.fn("WKStringCreateWithUTF8CString", (@convention(c) (UnsafePointer<CChar>) -> Ref?).self),

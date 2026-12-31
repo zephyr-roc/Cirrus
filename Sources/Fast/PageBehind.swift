@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 
 /// Yab gone behind another app. A page's hover ends there: its tooltip is a
@@ -33,7 +34,6 @@ final class PageBehind {
     private func left() {
         away = true
         // WebKit's pages hear it through their own tracking (PageHoverTracking).
-        ChromiumProcess.shared.livePages.forEach { $0.appLeft() }
         LinkStatus.shared.clear()
     }
 

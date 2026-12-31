@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import ScreenCaptureKit
@@ -1069,11 +1070,6 @@ final class Share: ObservableObject {
         }
         if session.native {
             mark()
-            guard tellPage, let page = session.caller?.builtPage as? ChromiumPage else { return }
-            // The engine ends every track of it, and the page hears them
-            // end as it would from Chrome's own Stop.
-            if page.stopsNativeCapture { page.stopNativeCapture(kind: "screen") }
-            else { page.call(ShareScript.call("api.feed(id, 'end')"), arguments: ["id": id], in: .page, frame: session.frame) { _ in } }
             return
         }
         if session.source != nil, let web = session.consumer {
@@ -1139,7 +1135,6 @@ final class Share: ObservableObject {
         return sessions.values.first { session in
             guard case .tab = session.source, let browser = session.browser, session.caller !== tab else { return false }
             // Chromium's capture moves only to another Chromium tab.
-            if session.native, !(tab.builtPage is ChromiumPage) { return false }
             return browser.tabs.contains { $0 === tab }
         }
     }
@@ -1148,9 +1143,6 @@ final class Share: ObservableObject {
     /// the last one was, so the picture taken is the same part of the
     /// window; the page's track and the call carry on as they were.
     func switchShown(_ session: Session, to tab: Tab) {
-        if session.native, let caller = session.caller?.builtPage as? ChromiumPage, let page = tab.builtPage as? ChromiumPage {
-            caller.switchDisplaySource(to: page, audio: session.hearing)
-        }
         session.shown = tab
         session.browser?.select(tab)
         mark()
@@ -1557,7 +1549,6 @@ extension Browser {
     /// `prompt`: WebKit's own numbering, 1 the screens, 2 the windows.
     private func shareSystem(_ tab: Tab, frame: PageFrame, token: String, prompt: Int = 1) {
         guard let web = tab.builtPage else { return }
-        if web is ChromiumPage { return sharePicked(tab, frame: frame, token: token, most: nil, windows: prompt == 2) }
         // Sharing a tab brought its source forward. WebKit's own picker
         // needs the caller back in an active, focused document instead.
         if floating == tab.id { land(home: true) }

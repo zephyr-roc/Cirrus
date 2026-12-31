@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import WebKit
 
 /// The plugin never receives cookies. Only this native transport can attach
@@ -54,7 +55,6 @@ final class BoostToolRuntime: NSObject, WKScriptMessageHandlerWithReply {
             }
             Task {
                 do {
-                    if tab.engineKind == .chromium { await (try? ChromiumDRMCookies.of(tab))?.current(for: target) }
                     let cookies: [HTTPCookie] = try await withCheckedThrowingContinuation { done in
                         var answered = false
                         tab.store.httpCookieStore.getAllCookies { cookies in

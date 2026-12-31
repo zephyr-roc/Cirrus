@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -337,7 +338,6 @@ extension Browser {
             for owner in Extensions.all where owner.panelPages(in: self).contains(where: { $0.contextID == contextID }) {
                 owner.closePanel(id, in: self, tabID: tabID, contextID: contextID)
             }
-            ChromiumSidePanel.shared.closePanel(contextID: contextID)
         }
     }
 
@@ -530,7 +530,6 @@ private struct ChatColumnRoot: View {
     @ObservedObject var look: ChatColumnLook
     let feed: ChatFeed
     @ObservedObject private var here = ExtensionsHere.shared
-    @ObservedObject private var chromiumPanels = ChromiumSidePanel.shared
 
     var body: some View {
         ZStack {
@@ -544,13 +543,6 @@ private struct ChatColumnRoot: View {
                 ExtensionSidePanelColumn(browser: browser, page: page, corner: look.corner, width: look.width)
                     .opacity(browser.panelExtension == page.id && browser.panelContextID == page.contextID ? 1 : 0)
                     .allowsHitTesting(browser.panelExtension == page.id && browser.panelContextID == page.contextID)
-            }
-            if #available(macOS 15.4, *) {
-                ForEach(chromiumPanels.panels(in: browser)) { panel in
-                    ChromiumSidePanelColumn(browser: browser, panel: panel, width: look.width)
-                        .opacity(browser.panelExtension == panel.extensionID && browser.panelContextID == panel.contextID ? 1 : 0)
-                        .allowsHitTesting(browser.panelExtension == panel.extensionID && browser.panelContextID == panel.contextID)
-                }
             }
         }
             .padding(look.leading ? .trailing : .leading, Backdrop.inset)

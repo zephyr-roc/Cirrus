@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -366,9 +367,6 @@ extension Bench {
             // read in place of the Mac's own (never a real passkey):
             // [{id, user, provider}], or none to read the Mac's.
             guard Store.testing else { answer(["error": "passkey-stage needs a test run"]); return }
-            ChromiumWebAuthn.staged = (request["passkeys"] as? [[String: Any]])?.map {
-                (id: $0["id"] as? String ?? "", user: $0["user"] as? String ?? "", provider: $0["provider"] as? String ?? "")
-            }
         case "press-plate":
             // Yab's plate in the box, as clicked.
             guard let plate = browser.fieldPlate else { answer(["error": "no plate in the box"]); return }

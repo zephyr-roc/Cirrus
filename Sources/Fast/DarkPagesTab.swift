@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import WebKit
@@ -60,7 +61,6 @@ extension Tab {
     /// default background.
     private func darkGround(_ color: NSColor?) {
         if let web = built { web.underPageBackgroundColor = color }
-        else if let chromium = builtPage as? ChromiumPage { chromium.darkGround(color) }
     }
 
     /// The page turned out dark of its own, or the engine failed: the
@@ -180,9 +180,6 @@ extension Tab {
                 let address = self.address
                 // A page that came without Dark pages' world gets it bound
                 // first: the run below waits for it in the page's queue.
-                if let chromium = page as? ChromiumPage, !chromium.scripts.darkBound {
-                    chromium.refreshFeatureScripts(to: address)
-                }
                 let source = DarkPages.engine.source + "\n;\n" + DarkPages.startScript(DarkLook.read(), ground: DarkPages.groundHex()).source
                 // Remote evaluations can overlap while creating a world.
                 // Finish the proxy first, then start the engine in one call.

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SyncKit
 
@@ -15,9 +16,6 @@ import SyncKit
 
 // CEF's native messaging launcher must remain a stdio-only browser process.
 // Enter before LaunchCopy, settings, dates, CLI dispatch or AppKit startup.
-if CommandLine.arguments.dropFirst().first == ChromiumNativeHostLauncher.flag {
-    exit(ChromiumNativeHostLauncher.run(Array(CommandLine.arguments.dropFirst(2))))
-}
 
 // The app this was started from still there, and its bundle read while it
 // is, before anything else asks for it (LaunchCopy).

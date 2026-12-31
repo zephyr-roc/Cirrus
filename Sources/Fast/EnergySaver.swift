@@ -1,5 +1,5 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
-import YabCoreClient
 
 /// Settings › Tabs › Energy Saver: Chrome's own setting (Settings ›
 /// Performance › Energy Saver) with its three states, off by default here.
@@ -35,7 +35,6 @@ enum EnergySaver: String, CaseIterable, Identifiable {
             Store.settings.set(newValue.rawValue, forKey: key)
             MainActor.assumeIsolated {
                 Thrift.look()
-                ChromiumEnergySaver.tell()
             }
         }
     }
@@ -70,34 +69,4 @@ enum EnergySaver: String, CaseIterable, Identifiable {
 
     /// BatterySaverModeManager::kLowBatteryThresholdPercent.
     static let threshold = 20
-}
-
-/// What the Chromium helper is told of Energy Saver, once it starts and
-/// whenever the choice changes. Never starts a helper.
-@MainActor
-enum ChromiumEnergySaver {
-    /// The helper's last answer: the state Chromium held before and holds now.
-    private(set) static var answer: [String: Any] = [:]
-
-    /// Chrome's kEnabled (3) while the bench forces saving, so a farm Mac
-    /// on AC shows what a laptop under 20% does.
-    static var state: Int { Thrift.forced ? 3 : EnergySaver.current.chromiumState }
-
-    static func tell() {
-        guard let core = ChromiumProcess.shared.connectedClient else { return }
-        Task { await apply(to: core) }
-    }
-
-    /// Await this at connection time, before the client is available to tabs.
-    static func apply(to core: YabCoreClient) async {
-        let state = state
-        do {
-            let reply = try await core.request("power.energySaver", params: ["state": .number(Double(state))])
-            let data = try JSONEncoder().encode(reply)
-            answer = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        } catch {
-            answer = ["error": String(describing: error)]
-            NSLog("Yab: Chromium Energy Saver: %@", String(describing: error))
-        }
-    }
 }

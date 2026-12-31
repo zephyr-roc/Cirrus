@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import SyncKit
@@ -684,7 +685,6 @@ enum Spaces {
     /// once WebKit lets go of it, at the latest at the next launch.
     static func erase(_ id: UUID) {
         guard id != Space.firstID, id != Space.mailID, id != Space.pinsID else { return }
-        ChromiumPersistentProfiles.retireAssociation(id)
         WebPush.shared.drop(store: id)
         CertificateExceptions.forget(profile: id)
         Boosts.shared.forget(signIn: id)
@@ -724,7 +724,6 @@ enum Spaces {
     static func finishErasing() {
         guard !finished else { return }
         finished = true
-        ChromiumPersistentProfiles.sweepErased()
         let soon = Store.settings.stringArray(forKey: "spaces.erasing-soon") ?? []
         guard !soon.isEmpty else { return }
         Store.settings.removeObject(forKey: "spaces.erasing-soon")

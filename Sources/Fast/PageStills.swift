@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import CoreVideo
 import CoreImage
@@ -287,67 +288,6 @@ final class PageStills {
 
     /// Chromium supplies its own pixels through the page seam. Cache them
     /// under the same viewport/scroll/appearance key as a WebKit still.
-    func take(_ page: ChromiumPage, owner: UUID, key: Key, shy: Bool) {
-        guard Self.on, key.size.width >= 32, key.size.height >= 32, key.scale > 0 else { return }
-        let revision = page.navigationTab?.engineNavigationRevision
-        func matches() -> Bool {
-            page.navigationTab?.gone == false && page.navigationTab?.builtPage === page &&
-                page.navigationTab?.engineNavigationRevision == revision && page.url == key.url && page.bounds.size == key.size && page.pageZoom == key.zoom &&
-                page.magnification == key.magnification && abs((page.navigationTab?.lastY ?? 0) - key.y) <= 1
-        }
-        guard matches() else { return }
-        let now = CACurrentMediaTime()
-        if let since = asked[owner], now - since < 4 { return }
-        // A whole page's picture from the renderer each time, and a still only
-        // stands in for the 10-15 ms until the page's own frame: leaving a tab
-        // again with the same view of the same page takes no new one.
-        if let kept = stills[owner], kept.key.refusal(for: key) == nil, now - kept.drawn < 30 { return }
-        asked[owner] = now
-        let epoch = epochs[owner, default: 0]
-        let pixels = CGSize(width: (key.size.width * key.scale).rounded(), height: (key.size.height * key.scale).rounded())
-        // The page was just pictured whole as it is now, for the tone's look
-        // after the scroll that brought this still (ChromiumPage.RecentWhole):
-        // that picture, rather than the window drawn and read back again.
-        if let encoded = page.recentWholePicture() {
-            let size = key.size, scale = key.scale
-            queue.async {
-                let picture = ChromiumPage.picture(encoded, page: size, rect: CGRect(origin: .zero, size: size), width: size.width, backing: scale)?
-                    .cgImage(forProposedRect: nil, context: nil, hints: nil)
-                let surface = picture.flatMap { Self.surface(from: $0, pixels: pixels) }
-                DispatchQueue.main.async {
-                    guard self.epochs[owner, default: 0] == epoch else { return }
-                    self.asked[owner] = nil
-                    guard let surface, matches() else { self.failed += 1; return }
-                    self.captures += 1
-                    self.reused += 1
-                    self.captureMs.append((CACurrentMediaTime() - now) * 1000)
-                    if self.captureMs.count > 200 { self.captureMs.removeFirst(100) }
-                    self.store(Still(owner: owner, key: key, surface: surface, reduced: false, shy: shy))
-                }
-            }
-            return
-        }
-        // Asked now, ahead of the page's hide (the stage calls this before the
-        // page leaves it): Chromium pictures a page only while it is shown.
-        page.snapshotInOrder(PageShot(afterUpdates: false, brief: true)) { [weak self] image, _ in
-            guard let self, self.epochs[owner, default: 0] == epoch, matches() else { return }
-            self.asked[owner] = nil
-            guard let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                self.failed += 1
-                return
-            }
-            self.queue.async {
-                let surface = Self.surface(from: picture, pixels: pixels)
-                DispatchQueue.main.async {
-                    guard let surface, self.epochs[owner, default: 0] == epoch, matches() else { return }
-                    self.captures += 1
-                    self.captureMs.append((CACurrentMediaTime() - now) * 1000)
-                    if self.captureMs.count > 200 { self.captureMs.removeFirst(100) }
-                    self.store(Still(owner: owner, key: key, surface: surface, reduced: false, shy: shy))
-                }
-            }
-        }
-    }
 
     /// `owner`'s still kept under `to` instead: a page left for another, its
     /// last frame kept for its place in the tab's history (Tab.itemStills).
@@ -653,12 +593,6 @@ final class PageStills {
 extension PageStills {
     /// What a page on `stage` would be shown for now, from the page's own
     /// state and the stage it is (or will be) on.
-    static func key(_ page: ChromiumPage, on stage: NSView) -> Key {
-        Key(url: page.url, size: stage.bounds.size, scale: stage.window?.backingScaleFactor ?? 2,
-            zoom: page.pageZoom, magnification: page.magnification,
-            dark: stage.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
-            y: page.navigationTab?.lastY ?? 0)
-    }
 
     static func key(_ web: WKWebView, on stage: NSView) -> Key {
         let dark = stage.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

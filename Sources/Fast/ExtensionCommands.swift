@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -95,7 +96,7 @@ extension Extensions {
         /// runs in Chromium, and Settings writes the key there.
         var chromium = false
         var id: String { extensionID + "/" + command }
-        var press: Bool { ExtensionTip.pressCommands.contains(command) || ChromiumExtensionCommands.actionCommands.contains(command) }
+        var press: Bool { ExtensionTip.pressCommands.contains(command) }
 
         /// The existing Shortcuts filter also finds the alias shown in its row.
         func matches(_ filter: String) -> Bool {
@@ -110,19 +111,11 @@ extension Extensions {
     /// Chromium (its keys Chrome's), from its manifest while it sleeps or
     /// waits its turn.
     func commandGroups() -> [(item: Installed, short: String, commands: [CommandEntry])] {
-        let native = ChromiumExtensionCommands.native(for: self)
         return installed.filter(\.enabled).compactMap { item in
             let short = buttons.first { $0.id == item.id }?.label
                 ?? ExtensionTip.label(action: "", name: item.name, displayName: nil, shortName: tipFacts[item.id]?.shortName ?? "")
             let listed: [(id: String, title: String, keys: Hotkey?)]
-            var chromium = false
-            if contexts[item.id] == nil, let row = ChromiumExtensionCommands.row(item.id, in: native) {
-                // Chrome lists the button's first, then the rest by name.
-                chromium = true
-                listed = (row.commands.filter(\.action) + row.commands.filter { !$0.action }).map { command -> (id: String, title: String, keys: Hotkey?) in
-                    (command.name, command.action ? "" : command.description, command.hotkey)
-                }
-            } else if let context = contexts[item.id] {
+            if let context = contexts[item.id] {
                 let all = context.commands.map { command -> (id: String, title: String, keys: Hotkey?) in
                     (command.id, command.title, command.activationKey.map { Hotkey($0, command.modifierFlags) })
                 }
@@ -133,10 +126,10 @@ extension Extensions {
                 listed = []
             }
             let commands = listed.map { id, title, keys in
-                let press = ExtensionTip.pressCommands.contains(id) || ChromiumExtensionCommands.actionCommands.contains(id)
+                let press = ExtensionTip.pressCommands.contains(id)
                 return CommandEntry(extensionID: item.id, command: id,
                                     title: press ? "Open \(short)" : (title.isEmpty ? id : title),
-                                    keys: keys, kept: ExtensionCommands.kept(item.id, id), chromium: chromium)
+                                    keys: keys, kept: ExtensionCommands.kept(item.id, id))
             }
             return commands.isEmpty ? nil : (item, short, commands)
         }
@@ -155,11 +148,6 @@ extension Extensions {
     func setKey(_ hotkey: Hotkey?, extension id: String, command: String) {
         // One that runs in Chromium: Chrome keeps its keys, as
         // chrome://extensions/shortcuts sets them.
-        if contexts[id] == nil, let native = ChromiumExtensionCommands.native(for: self),
-           ChromiumExtensionCommands.row(id, in: native)?.commands.contains(where: { $0.name == command }) == true {
-            ChromiumExtensionCommands.setKey(hotkey, extension: id, command: command, in: native, for: self)
-            return
-        }
         if let wk = contexts[id]?.commands.first(where: { $0.id == command }) {
             setKey(hotkey?.key, hotkey?.flags ?? [], for: wk)
         } else {
@@ -221,12 +209,6 @@ extension Browser {
         let parts = what.dropFirst(4).split(separator: "\u{1F}", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
         // A Chromium tab in front: the extension's Chromium copy runs it, for that tab.
-        if let tab = active, tab.engineKind == .chromium, !ExtensionCommands.off(parts[0], parts[1]),
-           ChromiumExtensionCommands.row(parts[0], in: ChromiumExtensionCommands.native(for: tab))?
-               .commands.contains(where: { $0.name == parts[1] }) == true {
-            ChromiumExtensionCommands.run(parts[0], command: parts[1], in: tab)
-            return
-        }
         Extensions.of(self).run(parts[0], command: parts[1])
     }
 

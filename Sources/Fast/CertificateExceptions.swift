@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 import Security
 import WebKit
@@ -176,27 +177,7 @@ struct CertificateException: Hashable, Codable {
         ephemeral.setObject(decisions, forKey: store)
     }
 
-    static func contains(_ exception: CertificateException, in page: ChromiumPage, now: Date = Date()) -> Bool {
-        guard let tab = page.navigationTab, tab.chromiumProfile == page.profile,
-              tab.shy == page.privateMode else { return false }
-        let store = tab.pageStore
-        if contains(exception, in: store, now: now) { return true }
-        // Migrate only a matching, unexpired grant from the old engine key.
-        // Preserve its original date rather than extending trust on lookup.
-        guard store.isPersistent, !page.privateMode,
-              let old = kept(now: now)["chromium-" + page.profile]?.first(where: { $0 == exception }) else { return false }
-        allow(old, in: store)
-        var next = kept(now: now)
-        next["chromium-" + page.profile]?.remove(old)
-        save(next)
-        return true
-    }
 
-    static func allow(_ exception: CertificateException, in page: ChromiumPage) {
-        guard let tab = page.navigationTab, tab.chromiumProfile == page.profile,
-              tab.shy == page.privateMode else { return }
-        allow(exception, in: tab.pageStore)
-    }
 
     /// A site's data cleared in this store: its hosts ask again.
     static func forget(site: String, in store: WKWebsiteDataStore) {
@@ -229,12 +210,7 @@ extension Tab {
     /// the endpoint excused in this tab's profile, and the page again.
     func continuePastUntrusted() {
         guard let untrusted, let exception = untrusted.exception else { return }
-        if let page = builtPage as? ChromiumPage {
-            CertificateExceptions.allow(exception, in: page)
-            // Chrome holds the refused load three seconds for its own warning.
-            page.stopLoading()
-        }
-        else if let web = webKitOnly("WebKit certificate exception context", build: false) { CertificateExceptions.allow(exception, in: web) }
+        if let web = webKitOnly("WebKit certificate exception context", build: false) { CertificateExceptions.allow(exception, in: web) }
         else { return }
         self.untrusted = nil
         go(to: untrusted.url)

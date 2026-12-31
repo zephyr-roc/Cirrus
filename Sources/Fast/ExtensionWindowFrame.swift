@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -198,7 +199,7 @@ final class ExtensionWindowFrame: NSObject, NSWindowDelegate {
             self.window.invalidateShadow()
             if Store.testing {
                 let frame = self.window.frame
-                let pins = AnchorView.census(self.owner.id) + ChromiumPopupAnchor.View.census(self.owner.id)
+                let pins = AnchorView.census(self.owner.id)
                 FileHandle.standardError.write(Data("YAB_EXTENSION_FRAME open window=\(self.window.windowNumber) pin=\(pin) frame=\([frame.minX, frame.minY, frame.width, frame.height]) parent=\(parent?.windowNumber ?? -1) id=\(self.owner.id) pins=\(pins)\n".utf8))
             }
         }
@@ -279,7 +280,7 @@ final class ExtensionWindowFrame: NSObject, NSWindowDelegate {
     /// The pin's rect on the screen, where one shows: the plate's in the
     /// column, the band's with the column put away.
     static func pin(_ id: String, in window: NSWindow) -> NSRect? {
-        let views: [NSView] = AnchorView.showing(id, in: window) + ChromiumPopupAnchor.View.showing(id, in: window)
+        let views: [NSView] = AnchorView.showing(id, in: window)
         let rects = views.map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
         // The topmost: the band's and the plate's are never both shown.
         return rects.max { $0.maxY < $1.maxY }

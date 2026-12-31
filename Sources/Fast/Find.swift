@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Combine
 import SwiftUI
 import WebKit
@@ -185,7 +186,6 @@ final class Finder: ObservableObject {
         revealWaiting = false
         steps = 0
         if native, let web = tab?.webKitOnly("WebKit find runtime", build: false) { webFind.hide(in: web) }
-        if native, let page = tab?.builtPage as? ChromiumPage { page.stopNativeFind() }
         native = false
         run("close")
         asking = []
@@ -306,27 +306,6 @@ final class Finder: ObservableObject {
     }
 
     private func nativeFind(forward: Bool) {
-        if let page = tab?.builtPage as? ChromiumPage {
-            guard !needle.allSatisfy(\.isWhitespace) else {
-                page.stopNativeFind()
-                index = -1
-                total = 0
-                capped = false
-                missed = false
-                asked = false
-                return
-            }
-            let asking = needle
-            page.nativeFind(needle, forward: forward) { [weak self] answer in
-                guard let self, self.shown, self.native, self.needle == asking, let answer else { return }
-                self.total = answer.total
-                self.index = answer.index
-                self.capped = answer.capped
-                self.missed = !asking.allSatisfy(\.isWhitespace) && answer.total == 0
-                self.asked = !asking.allSatisfy(\.isWhitespace)
-            }
-            return
-        }
         guard let web = tab?.webKitOnly("WebKit find runtime", build: false) else { return }
         guard !needle.allSatisfy(\.isWhitespace) else {
             webFind.hide(in: web)

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -359,14 +360,7 @@ struct AgentCall {
         }
         // A key goes where the focus is. On Chromium another site's frame
         // is its own process, so its focused document is found and weighed.
-        guard chromium, ref.isEmpty, at == nil, let page = tab.page as? ChromiumPage else { weigh(located); return }
-        Task { @MainActor in
-            switch await page.agentFocus() {
-            case .main: weigh(nil)
-            case .frame(let frame): weigh(frame)
-            case .unknown: answer(["error": "couldn't tell which field has the focus; click the field by its ref first, then press again"])
-            }
-        }
+        weigh(located)
     }
 }
 
@@ -616,11 +610,9 @@ private struct AgentPageTarget {
         self.page = page
         let address = tab.address
         let url = page?.url
-        let turn = (page as? ChromiumPage)?.documentTurn
         let navigation = page?.webKit?.navigationEvents.documentNavigation
         unchanged = {
             !tab.gone && tab.builtPage === page && tab.address == address && page?.url == url
-                && (page as? ChromiumPage)?.documentTurn == turn
                 && page?.webKit?.navigationEvents.documentNavigation == navigation
         }
         let agent = tab.agent, guest = tab.guest

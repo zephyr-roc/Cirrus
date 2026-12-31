@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -737,7 +738,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private var extensionPickerObserver: NSObjectProtocol?
     private var extensionPickerItems: [[String: Any]] = []
     private var watchExtensions: AnyCancellable?
-    private weak var watchedExtensions: ChromiumExtensions?
     private var watchExtensionList: AnyCancellable?
     private var master: NSSwitch?
     /// The page's name in the toolbar, beside back and forward, shown once
@@ -962,7 +962,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         state["opened"] = model.opened ?? ""
         state["picked"] = Array(adding.picked)
         state["phase"] = String(describing: adding.phase)
-        state["nativeProfile"] = adding.chromium?.profile ?? ""
         state["pickerItems"] = extensionPickerItems
         state["toolbar"] = window?.toolbar?.items.filter { ExtensionToolbar.identifiers.contains($0.itemIdentifier) }.map {
             ["id": $0.itemIdentifier.rawValue, "title": $0.title, "native": $0.view == nil,
@@ -1143,7 +1142,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
             if #available(macOS 15.4, *) { self?.model?.open(extension: ExtensionAdd.Step.arrival.rawValue) }
         }, bring: { [weak self] in
             guard let browser = self?.browser else { return }
-            if #available(macOS 15.4, *) { ChromiumExtensions.of(browser).importWebKitList(browser) }
         })
         if #available(macOS 15.4, *) {
             watchExtensionList = Extensions.listsChanged.sink { [weak self] _ in
@@ -1214,18 +1212,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
             }
             shortcutToolbar?.attach(to: toolbar, visible: model.page == .shortcuts)
             engineToolbar?.attach(to: toolbar, visible: model.page == .engine)
-            if let browser, #available(macOS 15.4, *) {
-                let native = ChromiumExtensions.of(browser)
-                if watchedExtensions !== native {
-                    watchedExtensions = native
-                    watchExtensions = native.objectWillChange.sink { [weak self] _ in
-                        DispatchQueue.main.async { self?.updateNavigation() }
-                    }
-                }
-                let list = model.page == .extensions && model.opened == nil && PageEngineFactory.chromiumEnabled
-                extensionToolbar?.attach(to: toolbar, visible: list,
-                    canImport: list && native.canImportWebKitList(browser), busy: native.busy)
-            }
         }
         navigation?.subitems.first?.isEnabled = model.canGoBack
         navigation?.subitems.last?.isEnabled = model.canGoForward

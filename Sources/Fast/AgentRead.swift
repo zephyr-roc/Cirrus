@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 import WebKit
 
@@ -30,7 +31,6 @@ enum AgentRead {
                     allowed: @escaping @Sendable () -> Bool = { true }, done: @escaping ([String: Any]) -> Void) {
         guard allowed() else { done(["error": "This context was cleared."]); return }
         Task { @MainActor in
-            await ChromiumDRMCookies.beforeSending(to: url, from: store)
             send(url, method: method, body: body, type: type, keepHTML: keepHTML, store: store, allowed: allowed, done: done)
         }
     }

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import QuartzCore
 import WebKit
 
@@ -85,9 +86,6 @@ enum PageScripts {
             // as not someone else's player in a frame (see `Isolate`).
             isolate,
         ]
-        // Add to yab on the Web Store only where an extension can be added:
-        // before macOS 15.4 the button would promise what can't be done.
-        if #available(macOS 15.4, *) { list.append(store) }
         // Passkeys stand in the page's own world, since they replace the
         // page's functions, and reach yab through a bridge in yab's, off or
         // on: an extension's page script can carry the patch either way (see
@@ -124,7 +122,6 @@ enum PageScripts {
         // A site that hands out its Chrome extension only to Chrome, told it
         // is in Chrome (SiteAgent.extensionHosts). Before the next one, which
         // puts chrome.runtime on the same window.chrome.
-        if SiteAgent.chromeLike(arming.host) { list.append(chromeLike) }
         // Superhuman checks this real storage API before it will use its
         // installed extension. Share the OPFS implementation with extension
         // pages; leave installation detection to the extension itself.
@@ -166,9 +163,9 @@ enum PageScripts {
         let named: [(String, [WKUserScript])] = [
             ("forms", [forms, formFrames, passkeys, withoutPasskeys, passkeyBridge]), ("wallet", [wallet, walletSoon]),
             ("sent", [sent]), ("call", [call]), ("scroll", [scroll, drawn]), ("picker", [picker]), ("links", [linkCards] + peekOrigins),
-            ("swipe", [swipe]), ("images", [images]), ("isolate", [isolate]), ("store", [store]),
+            ("swipe", [swipe]), ("images", [images]), ("isolate", [isolate]),
             ("share", [share, shareBridge]), ("dev", [dev, devBridge]), ("badge", [badge, badgeBridge]), ("icons", [icons]),
-            ("push", [push, pushBridge]), ("watched", [watched]), ("pip", [pip]), ("hold", [navigationHold]), ("topdrag", [TopDragRelay.script]), ("chromelike", [chromeLike, legacyFileSystem]),
+            ("push", [push, pushBridge]), ("watched", [watched]), ("pip", [pip]), ("hold", [navigationHold]), ("topdrag", [TopDragRelay.script]), ("fileSystem", [legacyFileSystem]),
         ]
         return named.contains { left.contains($0.0) && $0.1.contains { $0 === script } }
     }
@@ -255,9 +252,7 @@ enum PageScripts {
     private static let swipe = script(Swipe.watch, .atDocumentStart, mainOnly: false)
     private static let images = script(ImageRelay.watch, .atDocumentStart, mainOnly: false)
     private static let isolate = Isolate.script
-    private static let store = script(StoreRelay.script, .atDocumentEnd, mainOnly: true)
     /// Made once a launch: Chrome's version moves every four weeks.
-    private static let chromeLike = script(PageScript.load("chrome-like", vars: ["MAJOR": String(SiteAgent.version())]), .atDocumentStart, mainOnly: true, in: .page)
     private static let legacyFileSystem = script(PageScript.load("legacy-file-system"), .atDocumentStart, mainOnly: true, in: .page)
     private static let passkeys = script(PasskeyRelay.page, .atDocumentStart, mainOnly: false, in: .page)
     private static let withoutPasskeys = script(FormRelay.withoutPasskeys, .atDocumentStart, mainOnly: false, in: .page)
@@ -354,64 +349,4 @@ enum PageScripts {
         return script
     }
     private static var memo: [String: [String: WKUserScript]] = [:]
-}
-
-// Chromium adopts feature families only after their native receiver and
-// page consumers use PageHandle. Keep the order of the shared list.
-extension PageScripts {
-    /// `WKUserScript.source` makes its string anew each time, and a Chromium
-    /// tab keeps what it was given: 1.4 MB a tab of the same words. One script,
-    /// one string; the few made for a site's own CSS fall out at a clear.
-    private static var texts: [ObjectIdentifier: (script: WKUserScript, text: String)] = [:]
-    private static func text(of script: WKUserScript) -> String {
-        if let known = texts[ObjectIdentifier(script)] { return known.text }
-        if texts.count >= 512 { texts.removeAll() }
-        let text = script.source
-        texts[ObjectIdentifier(script)] = (script, text)
-        return text
-    }
-
-    static func chromium(for tab: Tab, _ arming: Arming, hiddenCSS: [String: String]? = nil) -> [PageScriptRegistration] {
-        let list = list(for: tab, arming)
-        // call: Meet's, Zoom's and Slack's own switches, read from the DOM.
-        // linkCards and the peek origin: scripts the hover card and the peek
-        // ask through PageHandle.run, with no message handler of their own.
-        var selected = [TopDragRelay.script, fonts(PageFonts.read()), navigationHold, scroll, drawn, picker, peekOrigin(force: tab.forcePeeks?() ?? false), linkCards,
-                        icons, forms, formFrames, call, wallet, walletSoon, agentFrames,
-                        swipe, images, sent, watched, badge, badgeBridge, windowBridge, share, shareBridge, pushBridge, withoutPasskeys, passkeyBridge, isolate, dev, devBridge, eyeDropper, eyeDropperBridge,
-                        json(JSONShow.current, keeps: !tab.shy)]
-        if let site = ChatBusy.site(arming.host) { selected.append(busy(site)) }
-        if tab.skipsAds { selected.append(YouTube.user) }
-        if let items = memo["items"] { selected += items.values }
-        // Dark pages: the proxy in the page's world, the engine and start
-        // script in theirs, as armed for this document (Tab.darkArm).
-        let dark = DarkPages.scripts(for: tab.darkState.armed)
-        let darkWorld = Set(dark.filter { $0 !== DarkPages.proxy }.map(ObjectIdentifier.init))
-        selected += dark
-        let ids = Set(selected.map(ObjectIdentifier.init))
-        // Yab's own site is told it is open in Yab (Dress), a mark in the DOM, made afresh each time.
-        let dressed = Dress.ours(arming.host) ? Dress.script(Links.browser).source : nil
-        let tips = PageScriptRegistration(source: PageScript.load("chromium-tips"), world: .yab, atEnd: false, mainOnly: false)
-        let chosen: [PageScriptRegistration] = list.filter { ids.contains(ObjectIdentifier($0)) || $0.source == dressed || $0 === tab.engineSwitchDocument?.script }.map {
-            let world: PageWorld = $0 === agentFrames ? .agent
-                : $0 === tab.engineSwitchDocument?.script ? .client
-                : ($0 === badge || $0 === navigationHold || $0 === DarkPages.proxy || $0 === share || $0 === YouTube.user
-                   || $0 === withoutPasskeys || $0 === dev || $0 === eyeDropper) ? .page
-                : $0 === isolate ? .named("float")
-                : darkWorld.contains(ObjectIdentifier($0)) ? DarkPages.pageWorld : .yab
-            // No passkey script: Chromium's own WebAuthn checks a request,
-            // then hands it to Yab (ChromiumWebAuthn).
-            return PageScriptRegistration(source: text(of: $0), world: world,
-                                          atEnd: $0.injectionTime == .atDocumentEnd, mainOnly: $0.isForMainFrameOnly)
-        }
-        // Yab's pushManager takes the place of Chromium's own (WebPush.swift).
-        let windows = PageScriptRegistration(source: WindowRelay.page, world: .page, atEnd: false, mainOnly: true)
-        let hidden = hiddenCSS ?? Curtain.shared.styles
-        let veils = left.contains("all") || hidden.isEmpty ? [] : [PageScriptRegistration(
-            source: Veiling.styles(hidden), world: .yab, atEnd: false, mainOnly: true)]
-        return (omits("chromium-tips") ? [] : [tips]) + chosen
-            + veils
-            + (omits("window") ? [] : [windows])
-            + (tab.shy || omits("chromium-push") ? [] : [PageScriptRegistration(source: PushRelay.chromiumPage, world: .page, atEnd: false, mainOnly: false)])
-    }
 }

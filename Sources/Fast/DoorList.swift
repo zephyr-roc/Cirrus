@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import WebKit
@@ -245,27 +246,6 @@ final class DoorList: ObservableObject {
     func present(_ browser: Browser, _ tab: Tab, back: Bool, own: Bool, from view: NSView) -> Bool {
         close(animated: false)
         guard view.window != nil, !tab.isBlank else { return false }
-        if let page = tab.page as? ChromiumPage {
-            let token = UUID()
-            opening = token; anchor = view
-            // A late history reply cannot reopen a list dismissed by another
-            // press or Escape while the native snapshot was in flight.
-            openingMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { [weak self] event in
-                self?.close(animated: false)
-                return event
-            }
-            Task { @MainActor [weak self, weak browser, weak tab, weak view, weak page] in
-                guard let self, let browser, let tab, let view, let page else { return }
-                let snapshot = try? await page.navigationHistory()
-                guard opening == token else { return }
-                opening = nil
-                if let openingMonitor { NSEvent.removeMonitor(openingMonitor); self.openingMonitor = nil }
-                guard let snapshot, tab.builtPage === page, let window = view.window,
-                      page.window === window else { anchor = nil; return }
-                _ = show(browser, tab, own: own, from: view, list: snapshot.list(page: page, tab: tab, back: back))
-            }
-            return true
-        }
         guard let web = tab.webKitOnly("Native history list") else { return false }
         return show(browser, tab, own: own, from: view, list: PageNavigationList(web: web, back: back))
     }
@@ -574,14 +554,6 @@ extension Browser {
     /// Back or forward so clicked: the page that way in a new tab after
     /// this one, which stays where it is, as a Chromium browser opens it.
     func beside(back: Bool, of tab: Tab, front: Bool) {
-        if let page = tab.builtPage as? ChromiumPage {
-            Task { @MainActor [weak self, weak tab, weak page] in
-                guard let self, let tab, let page, let history = try? await page.navigationHistory(),
-                      tab.builtPage === page, let target = history.pages(back: back).first else { return }
-                openBeside(target.url, from: tab, foreground: front)
-            }
-            return
-        }
         guard let list = tab.webKitOnly("WebKit history preview", build: false)?.backForwardList, let url = (back ? list.backItem : list.forwardItem)?.url else { return }
         openBeside(url, from: tab, foreground: front)
     }

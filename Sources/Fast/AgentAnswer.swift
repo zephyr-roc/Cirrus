@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 
@@ -61,19 +62,6 @@ final class AnswerKeys: ObservableObject {
             return true
         }
         // Chromium's page: the same, through its own frames.
-        if which == .copy, let page = tab.builtPage as? ChromiumPage, let responder = event.window?.firstResponder as? NSView,
-           responder.isDescendant(of: page) {
-            let id = tab.id
-            Task { @MainActor [weak self, weak page] in
-                let picked = await page?.agentSelectedWords() ?? ""
-                if !picked.isEmpty, let page {
-                    NSApp.sendAction(#selector(NSText.copy(_:)), to: page, from: nil)
-                } else {
-                    self?.pressed = (id, .copy, Date())
-                }
-            }
-            return true
-        }
         pressed = (tab.id, which, Date())
         return true
     }

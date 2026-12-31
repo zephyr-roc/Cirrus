@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -985,7 +986,7 @@ final class Brim {
     private static var hand: Bool {
         guard benchPointer == nil else { return benchHand }
         let shown = NSCursor.current
-        return shown == NSCursor.pointingHand || ChromiumCursors.isHand(shown)
+        return shown == NSCursor.pointingHand
     }
     /// The window taken as the one in front, as a hand at its edge has it,
     /// on a Mac where something else keeps taking the focus from a probe.
@@ -1592,7 +1593,6 @@ final class Brim {
         // the page put the column away and the popup with it, though only a
         // click outside closes it.
         if #available(macOS 15.4, *), ExtensionPopup.shared.isShown { return "extension" }
-        if ChromiumPopupHost.shared.isShown { return "extension" }
         let hanging = window?.childWindows?.first { child in
             if let stack = child as? HoardStack { return stack.holdsColumn }
             return child.isVisible && (child is Tray || String(describing: type(of: child)).contains("Popover"))

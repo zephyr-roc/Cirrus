@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -30,8 +31,6 @@ final class SleepHush {
     var pause: (WKWebView) -> Void = { $0.pauseAllMediaPlayback(completionHandler: {}) }
     /// Only attached remote pages: reading this list never starts a helper
     /// or wakes a sleeping tab. ChromiumProcess keeps its entries weakly.
-    var remotePages: () -> [ChromiumPage] = { ChromiumProcess.shared.livePages }
-    var pauseRemote: (ChromiumPage) -> Void = { $0.mediaAction("pause") }
     /// How many times the pages were hushed.
     private(set) var hushes = 0
 
@@ -55,6 +54,5 @@ final class SleepHush {
     func hush() {
         hushes += 1
         for page in pages.allObjects { pause(page) }
-        for page in remotePages() { pauseRemote(page) }
     }
 }

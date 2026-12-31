@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
@@ -449,7 +450,6 @@ extension Browser {
         DebugLog.note("media.save", ["route": String(describing: route).prefix(200).description])
         switch route {
         case .download(let url):
-            if let chromium = tab.builtPage as? ChromiumPage { chromium.startDownload(url); return }
             guard let web = tab.webKitOnly("WebKit video-save cookie context", build: false) else { return }
             web.startDownload(using: DownloadRequest.resource(url, from: tab.address)) { [weak self] download in
                 self?.downloadFolders[ObjectIdentifier(download)] = destination

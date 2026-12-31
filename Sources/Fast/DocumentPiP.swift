@@ -1,6 +1,6 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
-import YabCoreClient
 
 /// A page-created document window. Unlike Floater, this holds a second live
 /// document whose DOM remains accessible to the page that opened it.
@@ -22,7 +22,6 @@ final class DocumentPiP: NSObject, WKNavigationDelegate, NSWindowDelegate, WKScr
     private var chromiumChild: Tab?
     var showing: Bool { web != nil || chromiumChild != nil }
     /// The window's own page on Chromium, for the bench.
-    var chromiumPage: ChromiumPage? { chromiumChild?.builtPage as? ChromiumPage }
 
     private var request: URL?
     private var bootstrapping = false
@@ -188,51 +187,6 @@ final class DocumentPiP: NSObject, WKNavigationDelegate, NSWindowDelegate, WKScr
     /// they keep their fallbacks. Chromium's is always there and has already
     /// handed the page its window: refusing closes it under the page, which
     /// is how Meet's floating window died 30 ms after it opened.
-    func openChromium(_ event: YabCoreEvent, source: Tab, browser: Browser) -> Bool {
-        trace("chromium_open_attempt", extra: [
-            "receipt": String(describing: event.params), "showing": showing,
-            "source_url": source.builtPage?.url?.absoluteString ?? "",
-        ])
-        guard !showing, !source.gone, !source.asleep, !source.floating,
-              let parent = source.builtPage as? ChromiumPage,
-              let id = event.tab, let parentID = parent.remoteID, event.params["opener"] == .string(parentID),
-              event.params["creationPurpose"] == .string("popup"),
-              event.params["profile"] == .string(parent.profile),
-              event.params["private"] == .bool(source.shy),
-              let receipt = event.params["source"]?.object,
-              receipt["documentPiP"] == .bool(true), receipt["main"] == .bool(true),
-              receipt["gesture"] == .bool(true),
-              let origin = receipt["url"]?.string.flatMap(URL.init(string:)),
-              let current = parent.committedURL ?? parent.url,
-              Self.sameOrigin(origin, current) else { return false }
-        let child = Tab(shy: source.shy, bench: source.bench, engine: .chromium)
-        child.delegate = browser
-        guard let page = child.prepareChromiumPageForAdoption(profile: parent.profile) else { child.close(); return false }
-        // The child is retained here, never inserted into a sidebar or parked
-        // space. Keep its live WebContents and opener relationship intact.
-        page.events = nil
-        page.stateEvents = nil
-        self.source = source; self.browser = browser
-        released = false; closing = false; epoch += 1
-        askedSize = nil
-        chromiumChild = child
-        page.onDocumentClosed = { [weak self] in self?.didClose() }
-        page.onDocumentSize = { [weak self] size in self?.asked(size) }
-        page.autoresizingMask = [.width, .height]
-        page.adoptRemote(id)
-        // attach() drains early native events, including a child that closed
-        // while tab.adopt was in flight. Never resurrect that panel.
-        guard chromiumChild === child else { return true }
-        func size(_ key: String, fallback: CGFloat) -> CGFloat {
-            guard let value = receipt[key]?.number, value.isFinite, value > 0 else { return fallback }
-            return CGFloat(value)
-        }
-        trace("chromium_open_accepted", extra: ["native_child": id])
-        present(page, source: source, title: origin.host ?? "Local document",
-                width: askedSize?.width ?? size("width", fallback: 480),
-                height: askedSize?.height ?? size("height", fallback: 320), preferences: [:])
-        return true
-    }
 
     /// Takes the size from the bottom right corner it opened at. A window the
     /// person has placed stays as they left it.
@@ -325,8 +279,6 @@ final class DocumentPiP: NSObject, WKNavigationDelegate, NSWindowDelegate, WKScr
         Self.live.removeAll { $0 === self }
         let child = chromiumChild
         chromiumChild = nil
-        (child?.builtPage as? ChromiumPage)?.onDocumentClosed = nil
-        (child?.builtPage as? ChromiumPage)?.onDocumentSize = nil
         child?.close()
         let page = web
         web = nil

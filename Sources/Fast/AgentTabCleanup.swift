@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -100,8 +101,6 @@ final class AgentTabCleanup {
             web.evaluateInYab(PageScript.load("agent-cleanup")) { value in
                 MainActor.assumeIsolated { once(value as? Bool) }
             }
-        } else if let chromium = page as? ChromiumPage {
-            Task { @MainActor in once(await chromium.agentCleanupBusy()) }
         } else {
             page.run(PageScript.load("agent-cleanup"), in: .yab, gesture: false) { result in once((try? result.get()) as? Bool) }
         }
@@ -263,7 +262,7 @@ final class AgentTabCleanup {
         if let page = tab.builtPage {
             // Unknown adapters have no activity contract. Only the native
             // engines below have the busy probe used before automatic cleanup.
-            guard page.webKit != nil || page is ChromiumPage else { return true }
+            guard page.webKit != nil else { return true }
             let capture = page.captureStatus
             if capture.camera != .none || capture.microphone != .none { return true }
             if browser.downloading.contains(where: { $0.page === page }) { return true }

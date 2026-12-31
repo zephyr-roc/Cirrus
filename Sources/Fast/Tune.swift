@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import WebKit
@@ -168,8 +169,6 @@ final class TuneWatch: NSObject {
     private weak var web: WKWebView?
     /// A Chromium tab's page instead (`chromium(_:page:tab:)`): its session
     /// comes from YabCore's media reports, not WebKit's private names.
-    private weak var remote: ChromiumPage?
-    private var remoteReport: ChromiumMediaReport?
     private weak var tab: Tab?
     private var session = false
     private let transport = TuneTransport()
@@ -202,7 +201,6 @@ final class TuneWatch: NSObject {
 
     func stop() {
         transport.invalidate()
-        if remote != nil { stopChromium() }
         guard let web else { return }
         web.removeObserver(self, forKeyPath: TuneWatch.sessionKey)
         self.web = nil
@@ -277,7 +275,6 @@ final class TuneWatch: NSObject {
 
     /// The page started or stopped making noise.
     func heard(playing: Bool) {
-        if playing, web != nil { ChromiumNowPlaying.shared.yieldToWebKit() }
         settling?.cancel()
         settling = nil
         guard !playing else { settle(true); return }
@@ -329,7 +326,7 @@ final class TuneWatch: NSObject {
     /// from here: WebKit's is the one at its last change, with no word of
     /// when that was, and two clocks disagreeing made the time jump.
     private func ask(track: Bool) {
-        guard let web else { if remote != nil { askChromium(track: track) }; return }
+        guard let web else { return }
         asked += 1
         let turn = asked
         typealias Answer = @convention(block) (Bool, Bool, NSString?, Double, Double, Int) -> Void
@@ -383,7 +380,7 @@ final class TuneWatch: NSObject {
             // page's buttons are never pressed there (`skip` stops at the
             // native boundary), so reading them here offered a next that did
             // nothing and hid one the site had registered.
-            if self.remote?.media.nativeSessionKnown != true {
+            do {
                 tune.next = found["next"] as? Bool ?? false
                 tune.previous = found["prev"] as? Bool ?? false
             }
@@ -506,7 +503,7 @@ final class TuneWatch: NSObject {
     private var nextSeek: (fraction: Double, rough: Bool)?
 
     private func send(_ fraction: Double, rough: Bool) {
-        guard web != nil || remote != nil else { return }
+        guard web != nil else { return }
         guard !seeking else {
             nextSeek = (fraction, rough)
             return
@@ -617,26 +614,6 @@ final class TuneWatch: NSObject {
     }
 
     func play(_ on: Bool) {
-        if web == nil, let remote {
-            if remote.routeNativeMediaAction(on ? "play" : "pause") { return }
-            // Older helpers retain their existing renderer route.
-            // Keep play inside the CDP user gesture. A later renderer IPC
-            // callback has no activation and autoplay policy rejects it.
-            inYab("""
-            (async function () {
-              if ((\(TuneWatch.toggler))(\(on))) return true;
-              var tree = (\(TuneWatch.mediaTree))();
-              if (!tree.media) return false;
-              if (\(on)) await tree.media.play();
-              else tree.all('video, audio').forEach(function (m) { if (!m.paused) m.pause(); });
-              return true;
-            })()
-            """) { [weak remote] pressed in
-                guard (pressed as? Bool) != true else { return }
-                remote?.mediaAction(on ? "play" : "pause")
-            }
-            return
-        }
         guard session, let web else { return }
         // A player with a play button of its own, Spotify's, is pressed
         // there: Spotify's player doesn't stop for WebKit's session pause
@@ -675,7 +652,6 @@ final class TuneWatch: NSObject {
 
     /// Presses the site's own next or previous button.
     func skip(forward: Bool) {
-        if remote?.routeNativeMediaAction(forward ? "next" : "previous") == true { return }
         inYab("(\(TuneWatch.finder))(\(forward), true)")
     }
 
@@ -684,8 +660,6 @@ final class TuneWatch: NSObject {
         if let web {
             if quiet { web.evaluateQuietly(script, in: nil, in: Web.world) { then?(try? $0.get()) } }
             else { web.evaluateInYab(script, then: then) }
-        } else if let remote {
-            remote.run(script, in: .yab, gesture: !quiet) { then?(try? $0.get()) }
         }
     }
 
@@ -745,123 +719,6 @@ final class TuneWatch: NSObject {
       };
     })()
     """
-}
-
-// MARK: a Chromium tab's session
-
-extension Tune {
-    /// Folds one Chromium media report into the tune. True when something
-    /// the island shows changed. A live stream keeps its own clock
-    /// (`TuneWatch.look`).
-    ///
-    /// `lastTime` is the previous report's time: the same time again is a
-    /// report about something else, and the running clock is left alone. A
-    /// new track always takes the report's place, and never keeps the last
-    /// track's length: `look` fills a length in only while it is 0, so a
-    /// stale one would have stayed for the whole track.
-    @discardableResult
-    mutating func absorb(_ media: ChromiumMediaReport.Media?, freshTrack: Bool, lastTime: Double?,
-                         now: CFTimeInterval) -> Bool {
-        guard !live else { return false }
-        if let media, media.time >= 0, freshTrack || media.time != lastTime {
-            elapsed = media.time
-            stamp = now
-            loops = media.loop
-            if media.duration > 0, media.duration.isFinite {
-                duration = media.duration
-            } else if freshTrack {
-                duration = 0
-            }
-            return true
-        }
-        if let media, duration == 0, media.duration > 0, media.duration.isFinite {
-            duration = media.duration
-            return true
-        }
-        if freshTrack, duration != 0 {
-            duration = 0
-            return true
-        }
-        return false
-    }
-
-    /// With a native MediaSession the browser decides what next and previous
-    /// do: `ChromiumPage.routeNativeMediaAction` owns both and never falls
-    /// through to the page's own buttons. Only what the site registered is
-    /// offered. `known` false means no native session on this page at all,
-    /// and the page's buttons, read by `TuneWatch.look`, stand. True when
-    /// either changed.
-    @discardableResult
-    mutating func follow(native session: ChromiumNativeMediaSession?, known: Bool) -> Bool {
-        guard known else { return false }
-        let wantsNext = session?.actions.contains("next") == true
-        let wantsPrevious = session?.actions.contains("previous") == true
-        guard next != wantsNext || previous != wantsPrevious else { return false }
-        next = wantsNext
-        previous = wantsPrevious
-        return true
-    }
-}
-
-extension TuneWatch {
-    /// YabCore's media report for a Chromium tab (ChromiumPage+Media.swift):
-    /// the same session WebKit keeps, made from the page's media and its
-    /// MediaSession. A page has one from the first time it is heard until
-    /// its media goes: a muted preview playing or a MediaSession set up
-    /// with nothing heard is none, as WebKit's Now Playing session isn't.
-    func chromium(_ report: ChromiumMediaReport, page: ChromiumPage, tab: Tab) {
-        if web != nil { return }
-        self.tab = tab
-        remote = page
-        let before = remoteReport?.media?.time
-        remoteReport = report
-        sessioned(report.heard && (report.session != nil || report.media != nil))
-        guard session else { return }
-        let title = report.session.map(\.title).flatMap { $0.isEmpty ? nil : $0 } ?? page.title ?? ""
-        let artist = report.session?.artist ?? ""
-        let fresh = tab.tune?.title != title || tab.tune?.artist != artist
-        if fresh { named(title, artist) }
-        if var tune = tab.tune {
-            // Where it stands, as the page said at its last play, pause or
-            // seek; a report for anything else keeps the running clock. A
-            // new track takes the report's place and length in the same turn
-            // it is named, rather than waiting for a report that may never
-            // differ from the last.
-            let moved = tune.absorb(report.media, freshTrack: fresh, lastTime: before, now: CACurrentMediaTime())
-            let skips = tune.follow(native: page.media.nativeSession, known: page.media.nativeSessionKnown)
-            if moved || skips {
-                tab.tune = tune
-                tab.onTune?(tab)
-            }
-        }
-        heard(playing: report.audible)
-    }
-
-    /// The length from the report; the rest from the page, as for WebKit.
-    private func askChromium(track: Bool) {
-        if let tab, var tune = tab.tune, !tune.live, let media = remoteReport?.media,
-           media.duration > 0, media.duration.isFinite, media.duration != tune.duration {
-            tune.duration = media.duration
-            tab.tune = tune
-            tab.onTune?(tab)
-        }
-        if track || tab?.tune?.live == true { look() }
-    }
-
-    private func stopChromium() {
-        remote = nil
-        remoteReport = nil
-        session = false
-        pageMedia = false
-        cover = nil
-        liveTimer?.invalidate()
-        liveTimer = nil
-        livePace = 0
-        settling?.cancel()
-        settling = nil
-        tab?.tune = nil
-        tab.map { $0.onTune?($0) }
-    }
 }
 
 /// A cover: a picture of it 112 pixels across, for the open island's

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import WebKit
@@ -1673,7 +1674,6 @@ final class Extensions: NSObject, ObservableObject {
                 try? files.removeItem(at: staged)
                 try files.createDirectory(at: root, withIntermediateDirectories: true)
                 try files.copyItem(at: source, to: staged)
-                try ChromiumExtensionPackages.plain(staged)
                 try ExtensionShims.prepare(staged, fresh: true)
             }.value
             let found = try await WKWebExtension(resourceBaseURL: staged)
@@ -1840,7 +1840,7 @@ final class Extensions: NSObject, ObservableObject {
             return
         }
         let id: String
-        do { id = try ChromiumExtensionPackages.unpackedID(source) }
+        do { id = try WebExtensionFolder.unpackedID(source) }
         catch { browser?.announce("Can’t read the extension manifest", mark: "exclamationmark.triangle"); return }
         guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { return }
         guard !installed.contains(where: { $0.id == id }) else {
@@ -1924,18 +1924,11 @@ final class Extensions: NSObject, ObservableObject {
             if let found {
                 let wants = Set(Extensions.grants(found, in: staged ?? target))
                 let more = wants.subtracting(item.permissions)
-                var nativeMore: Set<String> = []
-                if let source = item.source,
-                   let manifest = try? ChromiumExtensionPackages.manifest(in: URL(fileURLWithPath: source)),
-                   let previous = ChromiumExtensionPackages.existingUnpacked(id),
-                   let before = try? ChromiumExtensionPackages.manifest(in: previous) {
-                    nativeMore = ChromiumExtensionGrants.required(in: manifest).subtracting(ChromiumExtensionGrants.required(in: before))
-                }
-                if !more.isEmpty || !nativeMore.isEmpty {
+                if !more.isEmpty {
                     guard await ask(Question(
                         title: "\(found.displayName ?? item.name) wants more to reload",
                         detail: "Say no and the one running now stays as it is. Reloaded, it could also:",
-                        lines: Extensions.describe(found, in: staged ?? target, only: more) + ChromiumInstallWords.lines(nativeMore),
+                        lines: Extensions.describe(found, in: staged ?? target, only: more),
                         icon: ExtensionIconShape.rounded(found.icon(for: CGSize(width: 64, height: 64))),
                         yes: "Reload", no: "Not Now", place: .plain
                     )) else {
@@ -1966,15 +1959,6 @@ final class Extensions: NSObject, ObservableObject {
             }
             guard let item = installed.first(where: { $0.id == id }) else { return }
             var nativeStarted = true
-            for native in ChromiumExtensions.profiles.values where native.joined.map({ $0.signIn == signIn }) == true {
-                do { try await native.reloadUnpacked(item) }
-                catch {
-                    native.failure = error.localizedDescription
-                    native.loadFailures[id] = "Couldn’t run in Chromium: \(error.localizedDescription)"
-                    native.compose()
-                    nativeStarted = false
-                }
-            }
             guard item.enabled else { return }
             let started = await load(item) && nativeStarted
             browser?.announce(started ? "\(item.name) reloaded" : "\(item.name) didn't start", mark: started ? "puzzlepiece.extension" : "exclamationmark.triangle", feedback: started ? .success : nil)
@@ -2372,10 +2356,6 @@ final class Extensions: NSObject, ObservableObject {
             }
             given = answer.given
         }
-        if let source, !fromStore, ChromiumExtensions.validID(id),
-           ChromiumExtensionPackages.existingUnpacked(id) == nil {
-            _ = try ChromiumExtensionPackages.prepareUnpacked(source, id: id)
-        }
         // From another Mac, and removed there while this one read it: not put in.
         if let synced, !synced.wanted() {
             try? files.removeItem(at: staged)
@@ -2482,78 +2462,12 @@ final class Extensions: NSObject, ObservableObject {
         }
     }
 
-    /// A store link or id, fetched and checked the way any install is.
-    func prepare(link text: String, chromium: ChromiumExtensions? = nil) async throws -> Candidate {
-        guard let id = Crx.id(in: text) else { throw Crx.Refused.notAnID }
-        guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { throw CancellationError() }
-        if let here = installed.first(where: { $0.id == id }) { throw NotAdded.already(here.name) }
-        let staged = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
-        do {
-            let data: Data
-            if chromium != nil { data = try await ChromiumExtensionPackages.fetch(id) }
-            else { data = try await Crx.fetch(id) }
-            let native = try chromium.map { _ in try ChromiumExtensionPackages.prepare(data, id: id, root: Store.file("ChromiumPackages")) }
-            let zip = try Crx.verifiedZip(data, id: id)
-            try? FileManager.default.removeItem(at: staged)
-            try Crx.unpack(zip, into: staged)
-            try ExtensionShims.prepare(staged, fresh: true)
-            return try await candidate(id: id, staged: staged, fromStore: true, source: nil, chromium: chromium, native: native)
-        } catch {
-            try? FileManager.default.removeItem(at: staged)
-            throw error
-        }
-    }
-
-    /// A chosen CRX uses the same verified package and review as a store link.
-    func prepare(package source: URL, chromium: ChromiumExtensions? = nil) async throws -> Candidate {
-        let scoped = source.startAccessingSecurityScopedResource()
-        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: source)
-        let id = try Crx.id(inPackage: data)
-        guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { throw CancellationError() }
-        if let here = installed.first(where: { $0.id == id }) { throw NotAdded.already(here.name) }
-        let staged = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
-        do {
-            try prepareReview(data, id: id, into: staged)
-            let manifest = try ChromiumExtensionPackages.manifest(in: staged)
-            let eligible = Self.storeUpdateURL(manifest["update_url"] as? String)
-            let fromStore: Bool
-            if eligible {
-                // A manifest alone cannot claim the store. Ask it for this ID
-                // and authenticate its answer with the developer's same key.
-                let served = try? await ChromiumExtensionPackages.fetch(id)
-                fromStore = served.map { (try? Crx.verifiedPackage($0, id: id)) != nil } ?? false
-            } else { fromStore = false }
-            // Local packages keep an owned original folder for engine switching
-            // and restart, just like approved unpacked extensions.
-            let native = try ChromiumExtensionPackages.prepare(data, id: id, root: Store.file("ChromiumPackages"))
-            var found = try await candidate(id: id, staged: staged, fromStore: fromStore,
-                                            source: fromStore ? nil : native, chromium: chromium, native: native)
-            found.packageName = source.lastPathComponent
-            return found
-        } catch {
-            try? FileManager.default.removeItem(at: staged)
-            throw error
-        }
-    }
-
-    nonisolated static func storeUpdateURL(_ text: String?) -> Bool {
-        guard let text else { return true }
-        guard let url = URL(string: text) else { return false }
-        return ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-            && url.host?.lowercased() == "clients2.google.com"
-            && url.path == "/service/update2/crx" && url.user == nil && url.password == nil && url.port == nil
-    }
-
-    /// Shared with the fixture-only install entry point; never bypass signatures.
-    nonisolated private func prepareReview(_ data: Data, id: String, into staged: URL) throws {
-        try Crx.unpack(try Crx.verifiedZip(data, id: id), into: staged)
-        try ExtensionShims.prepare(staged, fresh: true)
-    }
+    func prepare(link text: String) async throws -> Candidate { throw NotAdded.noManifest }
+    func prepare(package source: URL) async throws -> Candidate { throw NotAdded.noManifest }
 
     /// A folder with a manifest.json, copied in so moving it breaks nothing.
     /// An app or .appex stands for the Safari web extension it carries.
-    func prepare(folder chosen: URL, chromium: ChromiumExtensions? = nil) async throws -> Candidate {
+    func prepare(folder chosen: URL) async throws -> Candidate {
         let scoped = chosen.startAccessingSecurityScopedResource()
         defer { if scoped { chosen.stopAccessingSecurityScopedResource() } }
         let files = FileManager.default
@@ -2563,7 +2477,7 @@ final class Extensions: NSObject, ObservableObject {
             ? chosen : Self.safariWebExtensions(in: chosen).first ?? chosen
         guard files.fileExists(atPath: source.appendingPathComponent("manifest.json").path) else { throw NotAdded.noManifest }
         if let here = installed.first(where: { $0.source == source.path }) { throw NotAdded.already(here.name) }
-        let id = try ChromiumExtensionPackages.unpackedID(source)
+        let id = try WebExtensionFolder.unpackedID(source)
         guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { throw CancellationError() }
         if let here = installed.first(where: { $0.id == id }) { throw NotAdded.already(here.name) }
         let staged = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
@@ -2571,19 +2485,16 @@ final class Extensions: NSObject, ObservableObject {
             try files.createDirectory(at: Extensions.folder, withIntermediateDirectories: true)
             try files.copyItem(at: source, to: staged)
             try ExtensionShims.prepare(staged, fresh: true)
-            let native = try chromium.map { _ in try ChromiumExtensionPackages.prepareUnpacked(source, id: id) }
-            return try await candidate(id: id, staged: staged, fromStore: false, source: source, chromium: chromium, native: native)
+            return try await candidate(id: id, staged: staged, fromStore: false, source: source)
         } catch {
             try? files.removeItem(at: staged)
             throw error
         }
     }
 
-    private func candidate(id: String, staged: URL, fromStore: Bool, source: URL?, chromium: ChromiumExtensions? = nil, native: URL? = nil) async throws -> Candidate {
+    private func candidate(id: String, staged: URL, fromStore: Bool, source: URL?) async throws -> Candidate {
         let found = try await WKWebExtension(resourceBaseURL: staged)
-        let wants: [String]
-        if let chromium, let native { wants = try await chromium.installLines(found, folder: native) }
-        else { wants = Extensions.describe(found, in: staged) }
+        let wants = Extensions.describe(found, in: staged)
         return Candidate(
             id: id, fromStore: fromStore, staged: staged, source: source,
             name: found.displayName ?? id,
@@ -2594,7 +2505,7 @@ final class Extensions: NSObject, ObservableObject {
             extras: Extensions.extras(of: found),
             // Its commands are only listed on a context; this one is never loaded.
             shortcuts: WKWebExtensionContext(for: found).commands.count,
-            chromiumFolder: native
+            chromiumFolder: nil
         )
     }
 
@@ -2655,7 +2566,6 @@ final class Extensions: NSObject, ObservableObject {
         if !elsewhere {
             try? FileManager.default.removeItem(at: Extensions.folder(for: id))
             try? FileManager.default.removeItem(at: ExtensionFiles.kept(id))
-            if let native = ChromiumExtensionPackages.existingUnpacked(id) { try? FileManager.default.removeItem(at: native) }
         }
         forgetData(of: id, context: context)
     }
@@ -3830,9 +3740,7 @@ final class Extensions: NSObject, ObservableObject {
         // it loaded before Chromium had it, or one set in Settings ›
         // Shortcuts), took it and got a tab it has no page for:
         // executeScript and tabs.sendMessage failed on every tab (#1276).
-        let native = ChromiumExtensionCommands.native(for: LinkWindow.inFront?.tab ?? front?.active)
-        func chromiums(_ id: String) -> Bool { native?.items.contains { $0.id == id && $0.enabled } == true }
-        for item in installed where item.enabled && !chromiums(item.id) {
+        for item in installed where item.enabled {
             let id = item.id
             guard let context = contexts[id] else { continue }
             // One turned off in Settings › Shortcuts isn't heard.
@@ -3851,7 +3759,7 @@ final class Extensions: NSObject, ObservableObject {
         // One asleep until used answers its keys too, the ones its
         // manifest suggests or someone set: woken, as a press of its
         // button wakes it, and the command run once it is up.
-        for id in asleep.sorted() where !chromiums(id) {
+        for id in asleep.sorted() {
             guard installed.contains(where: { $0.id == id && $0.enabled }) else { continue }
             guard let key = tipFacts[id]?.keys.first(where: { pressed.contains($0.hotkey) && !ExtensionCommands.off(id, $0.command) }) else { continue }
             Self.lastTaken = id + "/" + key.command

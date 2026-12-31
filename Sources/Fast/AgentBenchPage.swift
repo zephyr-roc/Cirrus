@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -6,7 +7,6 @@ import WebKit
 
 extension Bench {
     static let pageVerbs: [String: AgentHandler] = [
-        "agent-chromium-input-probe": { $0.handleChromiumAgentProbe($1) },
         "agent-devtools": { $0.handleAgentDevtools($1) },
         "snapshot": { $0.handleSnapshot($1) },
         "settle": { $0.handleSettle($1) },
@@ -651,27 +651,6 @@ extension Bench {
         // uploadFile, Playwright's setInputFiles), never through the person's
         // chooser, which Chrome opens for no hidden or inactive tab: an
         // agent's tab out of sight is both (feedback #1963).
-        if let chromium = tab.page as? ChromiumPage {
-            let paths = files.map(\.path)
-            Task { @MainActor in
-                guard await AgentSecrets.check(chromium) else { reply(["error": AgentSecrets.Refused(chromium).localizedDescription]); return }
-                do {
-                    if try await chromium.agentSetFiles(AgentFiles.field, arguments: ["ref": ref], frame: frame, paths: paths) {
-                        reply(["ok": true, "how": "field", "files": names]); return
-                    }
-                } catch {
-                    reply(["error": "couldn't give the page the files: \(AgentPage.Said(error).localizedDescription)"]); return
-                }
-                guard !ref.isEmpty else { reply(["error": "no file field on this page: give upload the ref of what attaches a file (a button, a drop zone)"]); return }
-                // A picker the press opens itself: its field takes the files.
-                chromium.agentOfferFiles(paths, seconds: 4, opened: { press {} }) { taken, error in
-                    if taken { reply(["ok": true, "how": "picker", "files": names]); return }
-                    if let error { reply(["error": "couldn't give the page the files: \(error)"]); return }
-                    intoField()
-                }
-            }
-            return
-        }
         tab.uploading = (files, Date().addingTimeInterval(20))
         // The page's picker, answered with the files; or, when it never
         // asks, the files put in its field.
@@ -706,27 +685,6 @@ extension Bench {
                   ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil else {
                 AgentFiles.shared.expecting[tab.id] = previousExpectation
                 answer(["error": "download needs an http(s) url"]); return
-            }
-            if let chromium = tab.page as? ChromiumPage {
-                let reservation = AgentFiles.shared.expecting[tab.id]
-                let epoch = ContextPrivacy.shared.epoch
-                let admission = agents.session(session)?.admission
-                chromium.agentStartDownload(url, allowed: {
-                    ContextPrivacy.shared.current(epoch) && admission?.valid == true
-                        && tab.builtPage === chromium && tab.chromiumProfile == chromium.profile
-                }) { error in
-                    if let error {
-                        // A later operation may already own this slot.
-                        let current = AgentFiles.shared.expecting[tab.id]
-                        if current?.session == reservation?.session && current?.until == reservation?.until {
-                            AgentFiles.shared.expecting[tab.id] = previousExpectation
-                        }
-                        answer(["error": error.localizedDescription])
-                    } else {
-                        answer(["ok": true, "before": before])
-                    }
-                }
-                return
             }
             guard let web = tab.page.webKit else {
                 // Rejecting an unsupported route must not claim the person's

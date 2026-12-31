@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Foundation
 import WebKit
@@ -124,7 +125,6 @@ final class BoostEditorLooks: ObservableObject {
             for browser in BrowserWindows.shared.browsers {
                 let open = browser.everyTab + browser.outside + [browser.peeking].compactMap { $0 }
                 for tab in open where !tab.shy && AddonProfiles.of(tab) == profile {
-                    (tab.builtPage as? ChromiumPage)?.refreshFeatureScripts()
                 }
             }
         }

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -146,8 +147,7 @@ final class Boosts: ObservableObject {
 
     /// A tab told again what its boosts are, on either engine.
     func arm(_ tab: Tab) {
-        if let chromium = tab.builtPage as? ChromiumPage { chromium.refreshFeatureScripts() }
-        else if let web = tab.webKitOnly("WebKit boost runtime", build: false) { attach(to: web.configuration.userContentController, tab: tab) }
+        if let web = tab.webKitOnly("WebKit boost runtime", build: false) { attach(to: web.configuration.userContentController, tab: tab) }
     }
 
     /// A Chromium tab's boosts, for every document: a link's navigation asks

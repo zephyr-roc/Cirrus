@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -249,7 +250,6 @@ final class BrowserWindows: ObservableObject {
         menuWatches[id] = nil
         entries[id] = Entry(browser: browser, window: window)
         if !order.contains(id) { order.append(id) }
-        ChromiumTabGroups.shared.changed()
         NativeControl.shared.observe(browser)
         if #available(macOS 15.4, *) { Extensions.all.forEach { $0.follow(browser) } }
         // In the Window menu and the Dock's list of windows, as the others
@@ -492,7 +492,6 @@ final class BrowserWindows: ObservableObject {
             if shown.closed.count > 10 { shown.closed.removeFirst(shown.closed.count - 10) }
             entries[id] = nil
             order.removeAll { $0 == id }
-            ChromiumTabGroups.shared.changed()
             if #available(macOS 15.4, *) { Extensions.all.forEach { $0.unfollow(entry.browser) } }
             entry.browser.letGo()
             for token in watches.removeValue(forKey: id) ?? [] { NotificationCenter.default.removeObserver(token) }
@@ -553,7 +552,6 @@ final class BrowserWindows: ObservableObject {
         guard Store.unitTests, let id = entries.first(where: { $0.value.browser === browser })?.key else { return }
         entries[id] = nil
         order.removeAll { $0 == id }
-        ChromiumTabGroups.shared.changed()
         closedAt[id] = nil
         for token in watches.removeValue(forKey: id) ?? [] { NotificationCenter.default.removeObserver(token) }
         menuWatches[id] = nil

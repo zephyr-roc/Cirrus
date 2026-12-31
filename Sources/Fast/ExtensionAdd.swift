@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
@@ -61,8 +62,6 @@ struct ExtensionsPane<Rows: View>: View {
             // Added to the sign-in the list is of (ExtensionSignIns).
             .task(id: ObjectIdentifier(extensions)) {
                 adding.target = extensions
-                adding.chromium = PageEngineFactory.chromiumEnabled ? ChromiumExtensions.of(browser) : nil
-                adding.chromium?.joinList(signIn: extensions.signIn)
             }
         }
     }
@@ -103,47 +102,25 @@ final class ExtensionAdding: ObservableObject {
 
     /// A browser with something to bring, the one links open in first;
     /// else the store.
-    var suggested: Way {
-        if let source = sources.first(where: { !(fresh[$0.name] ?? []).isEmpty }) { return .browser(source.name) }
-        return .store
-    }
+    var suggested: Way { .folder }
 
     var linkIsGood: Bool { Crx.id(in: link) != nil }
 
     /// The sign-in what is added goes to: the one Settings lists.
     var target: Extensions = .shared
-    var chromium: ChromiumExtensions?
     private var extensions: Extensions { target }
 
     // MARK: looking
 
     func refresh() async {
-        let found = Chromium.installed()
-        sources = found
-        let all = await Task.detached(priority: .userInitiated) {
-            Dictionary(uniqueKeysWithValues: found.map { ($0.name, Chromium.extensions(in: $0)) })
-        }.value
-        let here = Set(extensions.installed.map(\.id))
-        let folders = Set(extensions.installed.compactMap(\.source))
-        fresh = all.mapValues { list in list.filter { !here.contains($0.id) && !folders.contains($0.folder.path) } }
-        for item in fresh.values.joined() where icons[item.id] == nil {
-            if let file = item.iconFile, let image = NSImage(contentsOf: file) { icons[item.id] = image }
-        }
+        sources = []
+        fresh = [:]
         counted = true
     }
 
     /// A store link on the clipboard is what someone copied to add, the
     /// way the earlier app's Spotify step finds the Client ID there.
     func offerClipboard() {
-        guard !busy, let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              text.count < 400, text != link,
-              text.contains("chromewebstore.google.com") || text.contains("chrome.google.com/webstore")
-                || text.range(of: "^[a-p]{32}$", options: .regularExpression) != nil,
-              let id = Crx.id(in: text), !extensions.installed.contains(where: { $0.id == id })
-        else { return }
-        link = text
-        chosen = .store
-        error = nil
     }
 
     // MARK: the button
@@ -158,19 +135,15 @@ final class ExtensionAdding: ObservableObject {
             picked = Set(order)
             model.open(extension: ExtensionAdd.Step.pick.rawValue)
         case .store:
-            guard linkIsGood else {
-                Links.openFromSettings(Browser.webStore, in: browser)
-                return
-            }
-            let text = link
-            look(model, "Looking at it…") { try await self.extensions.prepare(link: text, chromium: self.chromium) }
+            chosen = .folder
+            go(model, browser)
         case .folder:
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = true
-            panel.allowedContentTypes = [.folder, .applicationBundle, .applicationExtension, UTType(filenameExtension: "crx") ?? .data]
+            panel.allowedContentTypes = [.folder, .applicationBundle, .applicationExtension]
             panel.prompt = "Choose"
-            panel.message = "Choose an extension's folder (with its manifest.json), a .crx file, or an app with a Safari extension."
+            panel.message = "Choose a folder with manifest.json or an app containing a Safari web extension."
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             choose(folder: folder, model: model)
         }
@@ -183,11 +156,7 @@ final class ExtensionAdding: ObservableObject {
         chosen = .folder
         model.open(extension: ExtensionAdd.Step.arrival.rawValue)
         look(model, "Reading it…") {
-            if folder.pathExtension.lowercased() == "crx",
-               (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true {
-                return try await self.extensions.prepare(package: folder, chromium: self.chromium)
-            }
-            return try await self.extensions.prepare(folder: folder, chromium: self.chromium)
+            return try await self.extensions.prepare(folder: folder)
         }
     }
 
@@ -230,13 +199,9 @@ final class ExtensionAdding: ObservableObject {
         withAnimation(Motion.settle) { phase = .working(list.count == 1 ? "Adding…" : "Adding 1 of \(list.count)…") }
         Task {
             let added: [String]
-            if let chromium {
-                added = await bringNative(list, from: name, into: chromium)
-            } else {
                 added = await extensions.bring(list, from: name) { index in
                     if index > 0 { self.phase = .working("Adding \(index + 1) of \(list.count)…") }
                 }
-            }
             // uBlock Origin's sites came, the extension itself never does.
             await land(added, model, keptOnly: list.contains(where: \.keptOnly))
         }
@@ -244,47 +209,13 @@ final class ExtensionAdding: ObservableObject {
 
     /// Import uses the same approved package path as a store/folder review,
     /// never the other browser's rewritten files or a WebKit runtime.
-    private func bringNative(_ items: [Chromium.Extension], from name: String, into native: ChromiumExtensions) async -> [String] {
-        var added: [String] = []
-        for (index, item) in items.enumerated() {
-            phase = .working(items.count == 1 ? "Adding…" : "Adding \(index + 1) of \(items.count)…")
-            extensions.bringKept(item, from: name)
-            if item.keptOnly { continue }
-            do {
-                let candidate: Extensions.Candidate
-                if item.fromStore {
-                    candidate = try await extensions.prepare(link: item.id, chromium: native)
-                } else {
-                    candidate = try await extensions.prepare(folder: item.folder, chromium: native)
-                }
-                defer { extensions.discard(candidate) }
-                try await native.add(candidate, into: extensions)
-                extensions.bringKeys(item, as: candidate.id)
-                added.append(candidate.id)
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
-        return added
-    }
-
     /// The yes on the page.
     func add(_ model: SettingsModel) {
         guard let candidate, !busy else { return }
         error = nil
         withAnimation(Motion.settle) { phase = .working("Adding…") }
         Task {
-            if let chromium, candidate.chromiumFolder != nil {
-                do { try await chromium.add(candidate, into: extensions, giving: given) }
-                catch {
-                    phase = .idle
-                    self.error = error.localizedDescription
-                    return
-                }
-                extensions.discard(candidate)
-            } else {
                 _ = await extensions.add(candidate, giving: given)
-            }
             self.candidate = nil
             await land(extensions.installed.contains { $0.id == candidate.id } ? [candidate.id] : [], model, icon: candidate.icon)
         }
@@ -297,12 +228,6 @@ final class ExtensionAdding: ObservableObject {
                 phase = .idle
                 error = "It couldn't be added. Try again, or another way in."
             }
-            return
-        }
-        if chromium != nil {
-            model.leaveAdding(to: ids.count == 1 ? ids[0] : nil)
-            extensions.arrivedQuietly(ids)
-            reset()
             return
         }
         landedNames = ids.compactMap { id in extensions.installed.first { $0.id == id }?.name } + (keptOnly ? ["uBlock Origin's sites"] : [])
@@ -495,7 +420,7 @@ struct ExtensionAdd: View {
             return "From \(from ?? "the other browser"). The ones switched on there are ticked."
         case .review:
             guard let candidate = adding.candidate else { return "" }
-            let origin = candidate.fromStore ? "Chrome Web Store" : "From “\(candidate.packageName ?? candidate.source?.lastPathComponent ?? "a folder")”"
+            let origin = candidate.fromStore ? "WebKit Extensions" : "From “\(candidate.packageName ?? candidate.source?.lastPathComponent ?? "a folder")”"
             let meta = [candidate.version.isEmpty ? nil : candidate.version, origin].compactMap { $0 }.joined(separator: " · ")
             return candidate.about.isEmpty ? meta : "\(candidate.about)\n\(meta)"
         }
@@ -511,8 +436,8 @@ struct ExtensionAdd: View {
         case .arrival:
             switch adding.way {
             case .browser(let name): return "Choose from \(name)"
-            case .store: return adding.linkIsGood ? "View Extension" : "Open Chrome Web Store"
-            case .folder: return "Choose a Folder or .crx…"
+            case .store: return adding.linkIsGood ? "View Extension" : "Open WebKit Extensions"
+            case .folder: return "Choose Folder…" 
             }
         case .pick:
             let list = from.flatMap { adding.fresh[$0] } ?? []
@@ -533,7 +458,7 @@ struct ExtensionAdd: View {
             switch adding.way {
             case .browser(let name): return "The extensions come over; what they kept, sign-ins, settings, stays in \(name), so you sign in to them again."
             case .store: return "Each one shows here what it may do before it is added."
-            case .folder: return "Choose a folder or a .crx file. Reload brings in changes to a folder."
+            case .folder: return "Choose a WebKit extension folder. Reload to apply changes."
             }
         case .pick: return nil
         case .review: return "On its page you can keep it off some sites, or make it wait until you press it."
@@ -588,9 +513,6 @@ struct ExtensionAdd: View {
                 .disabled(count == 0)
             }
             if !adding.sources.isEmpty { Divider() }
-            Button { adding.chosen = .store; adding.error = nil } label: {
-                Label { Text("Chrome Web Store") } icon: { Symbol("bag", size: 14) }
-            }
             Button { adding.chosen = .folder; adding.error = nil } label: {
                 Label { Text("A Folder on This Mac") } icon: { Symbol("folder", size: 14) }
             }
@@ -605,7 +527,7 @@ struct ExtensionAdd: View {
                     Text("\(adding.fresh[name]?.count ?? 0) extensions").foregroundStyle(.tertiary)
                 case .store:
                     Symbol("bag", size: 12).frame(width: 18)
-                    Text("Chrome Web Store").foregroundStyle(.primary)
+                    Text("WebKit Extensions").foregroundStyle(.primary)
                 case .folder:
                     Symbol("folder", size: 12).frame(width: 18)
                     Text("A folder on this Mac").foregroundStyle(.primary)

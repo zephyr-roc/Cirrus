@@ -1,7 +1,7 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import PDFKit
 import WebKit
-import YabCoreClient
 
 // Fill and sign a PDF in its tab (docs/pdf-sign.md).
 //
@@ -704,7 +704,6 @@ final class PDFPaper: ObservableObject {
     @Published private(set) var starting = false
     /// The last main document's answer said PDF.
     private var heardPDF = false
-    private var nativeAnalysis = ChromiumOriginalPDFAnalysisState()
     private var generation = 0
     /// Timings, for ./bench.
     private(set) var metrics: [String: Double] = [:]
@@ -726,7 +725,6 @@ final class PDFPaper: ObservableObject {
 
     /// A new document in the tab: what it is, and the mode gone with the old.
     func committed(_ url: URL?) {
-        nativeAnalysis = ChromiumOriginalPDFAnalysisState()
         generation &+= 1
         starting = false
         desk?.flushWorking()
@@ -740,11 +738,6 @@ final class PDFPaper: ObservableObject {
     /// Loaded: WebKit says whether it is showing a PDF, and the PDF says
     /// whether it has a form.
     func finished(_ tab: Tab) {
-        if let page = tab.builtPage as? ChromiumPage {
-            page.restartOriginalPDFPresence()
-            page.presentOriginalPDFPresence()
-            return
-        }
         guard let web = tab.webKitOnly("WebKit PDF data preservation", build: false) else { return }
         if web.webKitShowsPDF { pdf = true }
         guard pdf else { return }
@@ -777,43 +770,6 @@ final class PDFPaper: ObservableObject {
         pdf = desk != nil
         fillable = false
         near = false
-    }
-    func nativePresenceReady(_ identity: OriginalPDFPresenceIdentity, tab: Tab,
-                             page: ChromiumPage, visible: Bool) {
-        guard tab.builtPage === page, page.originalPDFPresence.ready == identity else { return }
-        if nativeAnalysis.source != identity {
-            generation &+= 1
-            starting = false
-            fillable = false
-        }
-        pdf = true
-        // Background subscription observes metadata only. The existing form
-        // analysis starts when this original page is actually shown.
-        switch nativeAnalysis.prepare(identity, visible: visible, hasDesk: desk != nil) {
-        case .metadataOnly: return
-        case .cached(let result):
-            if let result { fillable = result }
-            return
-        case .read: break
-        }
-        let expected = generation, source = tab.address, owner = tab.id
-        PDFPaper.bytes(of: tab) { [weak self, weak tab, weak page] data in
-            guard let self, self.generation == expected, self.nativeAnalysis.source == identity else { return }
-            guard let data else { self.nativeAnalysis.failed(identity); return }
-            Task.detached(priority: .utility) {
-                let form = PDFDocument(data: data).map(PDFFill.fillable) ?? false
-                let copy = PDFWorkingCopy(original: data, source: source, owner: owner)
-                let state = copy.load()
-                await MainActor.run {
-                    guard self.generation == expected, self.nativeAnalysis.source == identity,
-                          let tab, let page, tab.builtPage === page,
-                          page.originalPDFPresence.ready == identity else { return }
-                    guard self.nativeAnalysis.complete(identity, form: form) else { return }
-                    self.fillable = form
-                    if state?.active == true, self.desk == nil, !self.starting { self.start(tab) }
-                }
-            }
-        }
     }
 
     /// The plate stands at the page's foot: on a PDF with a form always,
@@ -848,16 +804,6 @@ final class PDFPaper: ObservableObject {
     /// The PDF the tab shows, as it came: WebKit's own copy, or the same
     /// address read again with the tab's cookies.
     static func bytes(of tab: Tab, _ done: @escaping (Data?) -> Void) {
-        if let page = tab.builtPage as? ChromiumPage {
-            Task { @MainActor [weak page, weak tab] in
-                guard let page, let tab, tab.builtPage === page else { done(nil); return }
-                do {
-                    let data = try await page.originalPDFBytes()
-                    done(tab.builtPage === page ? data : nil)
-                } catch { done(nil) }
-            }
-            return
-        }
         guard let store = tab.webKitStore("Authenticated WebKit PDF source") else { return done(nil) }
         guard let web = tab.webKitOnly("WebKit PDF data preservation", build: false) else { done(nil); return }
         let source = tab.address

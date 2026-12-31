@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AuthenticationServices
 import CryptoKit
 import OSLog
@@ -122,18 +123,8 @@ final class Passkeys: NSObject {
         /// the RP ID against the origin and related origins, the frame's
         /// publickey-credentials permission, an extension's host permissions.
         /// Its origin is the one Chromium verified; nothing here checks again.
-        var chromium: ChromiumVerified? = nil
     }
 
-    struct ChromiumVerified: Equatable {
-        /// The calling frame's origin, as Chromium serializes it
-        /// (https://example.com, chrome-extension://id).
-        let origin: String
-        /// The top-level page's, for clientDataJSON when the frame is
-        /// another site's.
-        let topOrigin: String
-        let crossOrigin: Bool
-    }
 
     struct ExtensionPage {
         let origin: String
@@ -153,16 +144,6 @@ final class Passkeys: NSObject {
             return refuse(answer, "NotAllowedError", "The operation either timed out or was not allowed.")
         }
         let kind = body["kind"] as? String ?? ""
-        if let verified = caller.chromium {
-            guard (Store.testing && !Passkeys.realSheet) || (NSApp.isActive && caller.window?.isKeyWindow == true) else {
-                return refuse(answer, "NotAllowedError", "The document is not focused.")
-            }
-            let named = kind == "create" ? (body["rp"] as? [String: Any])?["id"] as? String : body["rpId"] as? String
-            guard let rp = named?.lowercased(), !rp.isEmpty else {
-                return refuse(answer, "SecurityError", "The request names no relying party.")
-            }
-            return proceed(body, kind: kind, rp: rp, origin: verified.origin, caller: caller, answer: answer)
-        }
         let scheme = caller.origin.scheme.lowercased()
         let host = caller.origin.host.lowercased()
         let local = host == "localhost" || host.hasSuffix(".localhost") || host == "127.0.0.1" || host == "::1"
@@ -217,10 +198,6 @@ final class Passkeys: NSObject {
         var clientData = ASPublicKeyCredentialClientData(challenge: challenge, origin: origin)
         // Another site's frame: clientDataJSON says so, with the page it is
         // in, as a Chromium browser writes it.
-        if let verified = caller.chromium {
-            clientData.crossOrigin = verified.crossOrigin ? .crossOrigin : .sameOriginWithAncestors
-            if verified.crossOrigin { clientData.topOrigin = verified.topOrigin }
-        }
 
         let requests: [ASAuthorizationRequest]
         switch kind {
@@ -249,7 +226,7 @@ final class Passkeys: NSObject {
             // A picked passkey signs as itself.
             let picked = body["platformOnly"] as? Bool == true ? Passkeys.descriptors(body["allowCredentials"]).first?.id : nil
             var reply = Passkeys.rehearsal(kind, rp: rp, origin: origin, challenge: challenge,
-                                           crossOrigin: caller.chromium?.crossOrigin == true ? caller.chromium?.topOrigin : nil,
+                                           crossOrigin: nil,
                                            id: picked)
             // PRF made up from the salt, so a page can tell its salt arrived.
             if let prf = body["prf"] as? [String: Any] {

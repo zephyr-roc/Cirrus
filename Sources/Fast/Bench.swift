@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import AppKit
 import OSAKit
@@ -5,7 +6,6 @@ import WebKit
 import ImageIO
 import PDFKit
 import SyncKit
-import YabCoreClient
 
 // A way for a script on this Mac to drive the browser you already have open,
 // in tabs of its own, without ever taking the window from you.
@@ -829,23 +829,6 @@ final class Bench {
             window.makeKeyAndOrderFront(nil)
             answer(["ok": true])
 
-        case "chromium-drm":
-            ChromiumDRMBench.respond(request, tab: find(request, in: browser) ?? browser.active, answer: answer)
-        case "energy-tab-groups":
-            guard Store.testing else { answer(["error": "Tab-group counters require a probe world"]); return }
-            answer(["scans": ChromiumTabGroups.shared.scans])
-        case "energy-window-poll":
-            guard Store.testing, let core = ChromiumProcess.shared.connectedClient else {
-                answer(["error": "Window-poll counters require a connected probe world"]); return
-            }
-            Task { @MainActor in
-                do {
-                    let value = try await core.request("debug.windowPoll")
-                    answer(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] ?? [:])
-                } catch { answer(["error": String(describing: error)]) }
-            }
-        case "now-playing-artwork":
-            answer(nowPlayingArtworkProbe())
         case "keyboard-source":
             guard Store.testing, let tab = find(request, in: browser) ?? browser.active,
                   let window = tab.page.window, window.isKeyWindow,
@@ -863,263 +846,6 @@ final class Bench {
                     "inputContextIsCurrent": NSTextInputContext.current === context,
                     "responderClass": String(describing: type(of: responder))])
 
-        case "page-engine":
-            guard Store.testing, let tab = find(request, in: browser) ?? browser.active else {
-                answer(["error": "page-engine requires an isolated tab"]); return
-            }
-            answer(ChromiumParityBench.describe(tab))
-
-        case "chromium":
-            guard Store.testing else { answer(["error": "Chromium probe needs an isolated test world"]); return }
-            if request["op"] as? String == "original-caller-diagnostic" {
-                chromiumOriginalCallerDiagnostic(request, answer: answer); return
-            }
-            if request["op"] as? String == "crash-helper" {
-                ChromiumProcess.shared.crashForTesting(); answer(["ok": true]); return
-            }
-            guard let tab = find(request, in: browser) ?? browser.active,
-                  let page = tab.page as? ChromiumPage else { answer(["error": "No Chromium tab"]); return }
-            if request["op"] as? String == "dev-frontend" {
-                guard let frontend = tab.chromiumDev else { answer(["frontend": false]); return }
-                var state: [String: Any] = ["frontend": true, "ready": frontend.ready, "remote": frontend.page.remoteID ?? "",
-                                            "surface": frontend.page.contextID, "selected": frontend.selected, "picking": frontend.picking,
-                                            "panels": frontend.panels.map(\.title),
-                                            "focused": frontend.page.window?.firstResponder === frontend.page,
-                                            "frame": [frontend.page.frame.width, frontend.page.frame.height],
-                                            "pageFrame": [page.frame.width, page.frame.height],
-                                            "inWindow": frontend.page.window != nil]
-                guard let body = request["body"] as? String else { answer(state); return }
-                Task { @MainActor in
-                    do { state["value"] = try await frontend.page.call(body, gesture: false) ?? NSNull() }
-                    catch { state["error"] = String(describing: error) }
-                    answer(state)
-                }
-                return
-            }
-            if request["op"] as? String == "native-ime" {
-                page.probeNativeInputMethod(request, answer: answer); return
-            }
-            if chromiumNavigationProbe(request, tab: tab, page: page, browser: browser, answer: answer) { return }
-            if chromiumMediaProbe(request, tab: tab, page: page, browser: browser, answer: answer) { return }
-            switch request["op"] as? String ?? "state" {
-            case "script-replay":
-                page.scripts.probeReplay(request["action"] as? String ?? "inspect", done: answer)
-                return
-            case "extension-consent":
-                guard Store.testing else { answer(["error": "Consent diagnostics require a test world"]); return }
-                if let params = request["reply"] as? [String: Any] {
-                    Task { @MainActor in
-                        do {
-                            let core = try await ChromiumProcess.shared.connection()
-                            let fields = try JSONDecoder().decode([String: JSONValue].self, from: JSONSerialization.data(withJSONObject: params))
-                            let result = try await core.request("extension.consent.reply", params: fields)
-                            answer(["value": try JSONSerialization.jsonObject(with: JSONEncoder().encode(result), options: .fragmentsAllowed)])
-                        } catch { answer(["error": String(describing: error)]) }
-                    }
-                } else { answer(["requests": ChromiumConsent.benchState]) }
-                return
-            case "extension-review-removal":
-                // Settings' Remove… on a Chromium page (ChromiumExtensionsSettings),
-                // started and left to its questions; `read` answers how it
-                // ended: asking, removed, kept or the error (test worlds only).
-                guard Store.testing, let id = request["extension"] as? String else { answer(["error": "Removal diagnostics require a test world and an extension"]); return }
-                if request["read"] as? Bool == true { answer(["state": Self.reviewedRemovals[id] ?? ""]); return }
-                let native = page.extensions
-                let name = native.items.first { $0.id == id }?.name ?? id
-                Self.reviewedRemovals[id] = "asking"
-                Task { @MainActor in
-                    do { Self.reviewedRemovals[id] = try await native.reviewRemoval(id, name: name, place: .settings) ? "removed" : "kept" }
-                    catch { Self.reviewedRemovals[id] = "error: " + String(describing: error) }
-                }
-                answer(["started": true])
-                return
-            case "private-extensions":
-                // "Allow in private tabs", set as its switch sets it (test
-                // worlds only), and whether this page is its space's private side.
-                if Store.testing, let allow = request["allow"] as? Bool { browser.prefs.extensionsInPrivate = allow }
-                answer(["allow": browser.prefs.extensionsInPrivate, "private": ChromiumColumn.isPrivate(tab),
-                        "profile": page.profile, "space": ChromiumPrivateProfiles.space(of: page.profile)?.profile ?? "",
-                        "made": ChromiumPrivateProfiles.benchState(page.profile)])
-                return
-            case "extension-popup":
-                if let id = request["extension"] as? String { ChromiumColumn.shared.press(id, tab: tab) }
-                answer(ChromiumPopupHost.shared.state)
-                return
-            case "side-panel":
-                // The real panel document in an isolated acceptance world,
-                // matching ext-side-panel's WebKit inspection route.
-                if let js = request["js"] as? String {
-                    guard #available(macOS 15.4, *), let id = request["extension"] as? String,
-                          let panel = ChromiumSidePanel.shared.front(in: browser), panel.extensionID == id,
-                          let content = panel.tab.builtPage else { answer(["error": "No matching Chromium panel in front"]); return }
-                    content.run(js) { result in
-                        MainActor.assumeIsolated {
-                            switch result {
-                            case .success(let value): answer(["value": Bench.plain(value)])
-                            case .failure(let error): answer(["error": error.localizedDescription])
-                            }
-                        }
-                    }
-                    return
-                }
-                // The extension's side panel: "press" as its button does,
-                // "open" as chrome.sidePanel.open; then every panel's state.
-                if let id = request["extension"] as? String, #available(macOS 15.4, *) {
-                    let open = request["open"] as? Bool == true
-                    Task { @MainActor in
-                        let shown = open ? await ChromiumSidePanel.shared.open(id, from: tab)
-                                         : await ChromiumSidePanel.shared.press(id, from: tab)
-                        answer(["shown": shown, "panels": ChromiumSidePanel.shared.benchState])
-                    }
-                    return
-                }
-                answer(["panels": ChromiumSidePanel.shared.benchState])
-                return
-            case "extension-action-menu":
-                // The extension's own rows of its button's menu on this page,
-                // as read for it (CEF patch 0124); `run` chooses one by id.
-                guard let id = request["extension"] as? String else { answer(["error": "extension-action-menu needs an extension"]); return }
-                Task { @MainActor in
-                    var out: [String: Any] = ["capable": ChromiumProcess.shared.extensionSurfaces.actionMenu]
-                    if let item = request["run"] as? String,
-                       let row = ChromiumActionMenu.shared.rows(id, tab: tab).first(where: { $0.id == item }) {
-                        out["ran"] = await ChromiumActionMenu.shared.run(id, row: row, tab: tab)
-                    }
-                    ChromiumActionMenu.shared.refresh(id, tab: tab)
-                    try? await Task.sleep(for: .milliseconds(600))
-                    func plain(_ rows: [ChromiumActionMenu.Row]) -> [[String: Any]] {
-                        rows.map { ["id": $0.id, "title": $0.title, "type": $0.kind.rawValue, "checked": $0.checked,
-                                    "enabled": $0.enabled, "items": plain($0.rows)] }
-                    }
-                    out["items"] = plain(ChromiumActionMenu.shared.rows(id, tab: tab))
-                    answer(out)
-                }
-                return
-            case "extension-popup-input":
-                guard Store.testing, let input = ChromiumPopupProbeInput(request) else {
-                    answer(["error": "native popup input needs an exact original test lease/finite point"]); return
-                }
-                answer(ChromiumPopupHost.shared.benchPointer(input, owner: page))
-                return
-            case "extension-document-probe":
-                Task { @MainActor in
-                    do {
-                        let result = try await page.extensionDocumentProbe(request["expression"] as? String ?? "document.readyState")
-                        answer(["value": try JSONSerialization.jsonObject(with: JSONEncoder().encode(result), options: .fragmentsAllowed)])
-                    } catch { answer(["error": String(describing: error)]) }
-                }
-                return
-            case "extension-actions", "extension-press":
-                let name = request["op"] as? String == "extension-press" ? request["name"] as? String : nil
-                Task { @MainActor in
-                    do {
-                        let result = try await page.extensionActionState(press: name)
-                        answer(["value": try JSONSerialization.jsonObject(with: JSONEncoder().encode(result), options: .fragmentsAllowed)])
-                    } catch { answer(["error": String(describing: error)]) }
-                }
-                return
-            case "extension-host-state":
-                Task { @MainActor in
-                    do {
-                        let result = try await page.extensionHostState()
-                        answer(["value": try JSONSerialization.jsonObject(with: JSONEncoder().encode(result), options: .fragmentsAllowed)])
-                    } catch { answer(["error": String(describing: error)]) }
-                }
-                return
-            case "one-list":
-                if #available(macOS 15.4, *) { page.extensions.benchOneList(request, answer: answer) }
-                else { answer(["error": "macOS 15.4 or later"]) }
-                return
-            case "extension-column":
-                answer(ChromiumColumn.benchState(tab: tab, page: page, pin: request["pin"] as? String,
-                                                 pinned: request["pinned"] as? Bool ?? true, read: request["read"] as? Bool ?? false))
-                return
-            case "extensions":
-                Task { @MainActor in
-                    do {
-                        let method = request["method"] as? String ?? "extension.list"
-                        if method == "extension.importFixture", Store.testing,
-                           let params = request["params"] as? [String: Any],
-                           let paths = params["packages"] as? [String: String], let rows = params["entries"] {
-                            let entries = try JSONDecoder().decode([Installed].self, from: JSONSerialization.data(withJSONObject: rows))
-                            let results = try await page.extensions.importList(entries) { item in
-                                guard let path = paths[item.id] else { throw Crx.Refused.unpack }
-                                _ = try await page.extensions.install(Data(contentsOf: URL(fileURLWithPath: path)), id: item.id)
-                            }
-                            answer(["value": ["results": results.map { ["id": $0.id, "state": $0.state.rawValue, "detail": $0.detail ?? ""] },
-                                               "pins": page.extensions.pinnedIDs, "pending": Array(page.extensions.pendingImport).sorted()]])
-                            return
-                        }
-                        if method == "extension.installPackage", let params = request["params"] as? [String: Any],
-                           let path = params["path"] as? String, let id = params["extension"] as? String {
-                            let item = try await page.extensions.install(Data(contentsOf: URL(fileURLWithPath: path)), id: id)
-                            answer(["value": ["id": item.id, "name": item.name, "state": item.state]])
-                            return
-                        }
-                        // As Remove in the extensions' lists does: gone from the list at once.
-                        if method == "extension.removeListed", Store.testing, let id = (request["params"] as? [String: Any])?["extension"] as? String {
-                            try await page.extensions.remove(id, userApproved: true)
-                            answer(["value": true])
-                            return
-                        }
-                        if method == "extension.registerNativeHost", let path = (request["params"] as? [String: Any])?["path"] as? String {
-                            let host = try await page.extensions.registerNativeHost(manifestAt: URL(fileURLWithPath: path))
-                            answer(["value": ["name": host.name, "path": host.path.path]])
-                            return
-                        }
-                        let data = try JSONSerialization.data(withJSONObject: request["params"] as? [String: Any] ?? [:])
-                        let params = try JSONDecoder().decode([String: JSONValue].self, from: data)
-                        let result = try await page.extensions.request(method, params: params)
-                        let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result), options: .fragmentsAllowed)
-                        answer(["value": value])
-                    } catch { answer(["error": String(describing: error)]) }
-                }
-                return
-            case "navigate":
-                if let value = request["url"] as? String, let url = URL(string: value) { tab.go(to: url) }
-            case "back": tab.back()
-            case "forward": tab.forward()
-            case "reload": tab.reload()
-            case "mute": tab.mute(request["muted"] as? Bool ?? true)
-            case "kill-renderer": page.killContent()
-            case "text": page.insertAgentText(request["text"] as? String ?? "")
-            case "click": _ = page.agentClick(x: request["x"] as? Double ?? 0, y: request["y"] as? Double ?? 0, flags: [])
-            case "resize":
-                page.window?.setContentSize(NSSize(width: request["width"] as? Double ?? 1000, height: request["height"] as? Double ?? 700))
-            case "script":
-                let world = (request["world"] as? String).map(PageWorld.named) ?? .page
-                page.call(request["body"] as? String ?? "return document.title", arguments: request["arguments"] as? [String: Any] ?? [:],
-                          in: world, gesture: request["gesture"] as? Bool ?? true) { result in
-                    switch result {
-                    case .success(let value): answer(["value": value ?? NSNull()])
-                    case .failure(let error): answer(["error": String(describing: error)])
-                    }
-                }
-                return
-            case "scripts": page.scripts.status(answer); return
-            case "snapshot":
-                page.snapshot(PageShot()) { image, error in
-                    guard let image, let path = request["path"] as? String,
-                          let data = image.tiffRepresentation, let rep = NSBitmapImageRep(data: data),
-                          let png = rep.representation(using: .png, properties: [:]) else {
-                        answer(["error": String(describing: error)]); return
-                    }
-                    do { try png.write(to: URL(fileURLWithPath: path)); answer(["ok": true]) }
-                    catch { answer(["error": String(describing: error)]) }
-                }
-                return
-            default: break
-            }
-            let rect = page.convert(page.bounds, to: nil)
-            answer(["engine": tab.engineKind.rawValue, "tab": tab.id.uuidString, "remote": page.remoteID ?? "",
-                    "opener": tab.opener?.uuidString ?? "", "selected": browser.activeID == tab.id,
-                    "surface": page.surfaceState, "context": page.contextID, "helperPID": ChromiumProcess.shared.processID ?? 0, "url": page.url?.absoluteString ?? "", "title": page.title ?? "",
-                    "loading": page.isLoading, "back": page.canGoBack, "forward": page.canGoForward,
-                    "rendererPID": page.contentProcess ?? 0, "audioMuted": page.audioMuted, "tabMuted": tab.muted,
-                    "failure": tab.failure ?? "", "lastEngineError": page.diagnosticFailure ?? "", "window": page.window?.windowNumber ?? 0,
-                    "frame": [rect.minX, rect.minY, rect.width, rect.height],
-                    "windowSize": [page.window?.frame.width ?? 0, page.window?.frame.height ?? 0],
-                    "visible": page.window != nil && !page.isHiddenOrHasHiddenAncestor])
         case "cursor-state":
             answer(Self.cursorState(windowNumber: request["window"] as? Int))
 
@@ -1925,10 +1651,6 @@ final class Bench {
             }
             // "tally" with "id": what that tab's page had blocked, and
             // whether it had the lists or a quiet site's list.
-            if Store.testing, request["tally"] as? Bool == true, let tab = find(request, in: browser), let chromium = tab.builtPage as? ChromiumPage {
-                Task { @MainActor in answer(await chromium.shieldStatus()) }
-                return
-            }
             if Store.testing, request["tally"] as? Bool == true, let tab = find(request, in: browser), let controller = tab.webKitOnly("WebKit-only bench fixtures", build: false)?.configuration.userContentController {
                 answer(Shield.shared.tally(controller))
                 return
@@ -1961,8 +1683,8 @@ final class Bench {
                 EnergySaver.current = choice
             }
             let power = Power.now()
-            answer(["setting": EnergySaver.current.rawValue, "thrift": Thrift.on, "chromium_state": ChromiumEnergySaver.state,
-                    "chromium": ChromiumEnergySaver.answer, "on_battery": power.onBattery, "percent": power.percent ?? -1])
+            answer(["setting": EnergySaver.current.rawValue, "thrift": Thrift.on,
+                    "on_battery": power.onBattery, "percent": power.percent ?? -1])
 
         case "switcher":
             // ⌃Tab's walk without the keys: "step" as a press while ⌃ is
@@ -2049,9 +1771,6 @@ final class Bench {
                 if let kit = page.webKit {
                     out["page_full"] = kit.fullscreenState != .notInFullscreen
                     out["fullscreen_state"] = kit.fullscreenState.rawValue
-                } else if let remote = page as? ChromiumPage {
-                    out["page_full"] = remote.media.fullscreen
-                    out["fullscreen_state"] = remote.media.fullscreen ? 2 : 0
                 }
                 out["page_window"] = web.window === Links.window ? "ours" : web.window == nil ? "none" : "other"
                 out["page_window_number"] = web.window?.windowNumber ?? -1
@@ -2732,11 +2451,6 @@ final class Bench {
             }
             // An extension's own window (windows.create on a Chromium tab),
             // closed as its red light closes it. A --test run only.
-            if Store.testing, let made = ChromiumExtensionWindow.showing(tab) {
-                made.close()
-                answer(["closed": 1, "extensionWindow": true])
-                return
-            }
             guard tab.bench else {
                 answer(["error": "not a bench tab, only tabs the bench opened can be closed from here"])
                 return
@@ -2763,11 +2477,6 @@ final class Bench {
             case "cache": browser.clearCache()
             case "history": browser.clearHistory()
             case "cookies": tab?.clearCookiesAndReload()
-            case "fail-chromium":
-                // Chromium's side of Clear Data and Sign Out answers that it failed.
-                ChromiumSiteData.failsForTesting = request["on"] as? Bool ?? false
-            case "owed":
-                answer(["owed": ChromiumClearingDebt.owed]); return
             case "site":
                 guard let tab, let site = request["site"] as? String else { answer(["error": "tab and site required"]); return }
                 Task { @MainActor in await browser.forgetSite(site, tab: tab); answer(["ok": true]) }
@@ -2903,12 +2612,6 @@ final class Bench {
             case "stop":
                 guard let tab else { answer(missing(request)); return }
                 Share.shared.stop(caller: tab)
-                later()
-            case "engine":
-                // ⌘K's Open in: this tab on the engine named, for a share
-                // between a WebKit tab and a Chromium one.
-                guard let tab else { answer(missing(request)); return }
-                tab.openHere(in: request["engine"] as? String == "webkit" ? .webKit : .chromium)
                 later()
             case "instead":
                 // Share Instead on ID's row, as the pointer would press it.
@@ -3800,13 +3503,6 @@ final class Bench {
         case "pointer":
             // The mouse on the page in front, as a person's would be: moved,
             // dragged, right-clicked (BenchPointer).
-            // A Chromium page named by `id`, a Small Window's too: a press
-            // and let-go through its window, as AppKit hands a person's, so
-            // the page feels it (RelayGuard.felt) as it would yours.
-            if request["op"] as? String == "click", request["id"] != nil, let target = find(request, in: browser),
-               let chromium = target.builtPage as? ChromiumPage {
-                answer(BenchPointer.click(chromium, at: request["at"] as? [Double])); return
-            }
             guard let front = browser.active, let pointed = front.builtPage else { answer(["error": "no page"]); return }
             // ⌘F's page: a peek's while one is up (Browser.findPage).
             let tab = request["find"] != nil || request["findStep"] != nil || request["findClose"] != nil || request["found"] != nil
@@ -5728,22 +5424,6 @@ final class Bench {
                     "notice": link.noticeShown,
                     "list": NSApp.windows.first { $0 is DropPanel && $0.isVisible && $0.parent === link.window }?.windowNumber ?? 0,
                 ]
-            }, "extensionWindows": ChromiumExtensionWindow.open.map { made -> [String: Any] in
-                // An extension's own window on a Chromium tab (windows.create).
-                let frame = made.window.frame
-                return ["id": made.tab.id.uuidString, "url": made.tab.address?.absoluteString ?? "", "number": made.window.windowNumber,
-                        "key": made.window.isKeyWindow, "visible": made.window.isVisible, "title": made.window.title,
-                        "frame": [frame.minX, frame.minY, frame.width, frame.height],
-                        // Under its pin (ExtensionWindowFrame).
-                        "extension": made.shown.owner.id, "hung": made.shown.underPin != nil,
-                        "pin": made.shown.underPin.map { [$0.minX, $0.minY, $0.width, $0.height] } ?? [],
-                        "header": made.shown.owner.name,
-                        "lit": ExtensionWindowFrame.Hung.shared.ids.contains(made.shown.owner.id),
-                        // The pins for it now, wherever they are, and what the tab in front pins.
-                        "census": AnchorView.census(made.shown.owner.id) + ChromiumPopupAnchor.View.census(made.shown.owner.id),
-                        "pinnedHere": browser.active.map { ChromiumColumn.shared.pinnedIDs(for: $0) } ?? [],
-                        "pinNow": (BrowserWindows.shared.window(for: browser).flatMap { ExtensionWindowFrame.pin(made.shown.owner.id, in: $0) })
-                            .map { [$0.minX, $0.minY, $0.width, $0.height] } ?? []]
             }, "row": browser.tabs.count, "active": browser.active?.address?.absoluteString ?? "",
                "browserWindow": Links.window?.isVisible ?? false, "browserKey": Links.window?.isKeyWindow ?? false,
                "fullScreen": NSApp.windows.contains { $0.styleMask.contains(.fullScreen) }, "browserSheet": Links.window?.attachedSheet != nil, "spaceName": browser.space.name,
@@ -7545,11 +7225,6 @@ final class Bench {
                     // edge was dragged to, and whether it is held now.
                     "card": [browser.devCard.minX, browser.devCard.minY, browser.devCard.width, browser.devCard.height].map(Double.init),
                     // A Chromium page in the window from its top left.
-                    "chromiumPage": (browser.active?.builtPage as? ChromiumPage).flatMap { page -> [Double]? in
-                        guard let content = page.window?.contentView else { return nil }
-                        let r = page.convert(page.bounds, to: nil)
-                        return [r.minX, content.bounds.height - r.maxY, r.width, r.height].map(Double.init)
-                    } ?? [],
                     // The panel under the card's head, as AppKit has it now.
                     "paneInWindow": DevKeyClaim.pane(in: BrowserWindows.shared.window(for: browser)),
                     "dragged": ["height": DevSize.shared.height.map(Double.init) ?? 0, "width": DevSize.shared.width.map(Double.init) ?? 0],
@@ -7610,8 +7285,6 @@ final class Bench {
                 "passkeyTrail": Passkeys.trail,
                 // Chromium's WebAuthn requests as they came, and the
                 // conditional gets pending (CEF 0127), without credentials.
-                "chromiumWebAuthn": ChromiumWebAuthn.heard,
-                "passkeyConditional": ChromiumWebAuthn.conditionalReport,
                 "fieldWebAuthn": browser.active?.fieldWebAuthn ?? false,
                 // The page's Web Inspector: up, and docked beside the page.
                 "inspector": browser.active?.webKitOnly("WebKit-only bench fixtures", build: false).flatMap(Inspector.of).map { Inspector.asks($0, "isVisible") } ?? false,
@@ -9468,7 +9141,7 @@ final class Bench {
                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Links.window?.windowNumber ?? 0,
                                             context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
                                             keyCode: Bench.keyCode(for: character)) {
-                out["taken"] = ChromiumExtensionCommands.take(event, in: browser) || extensions.take(event)
+                out["taken"] = extensions.take(event)
             }
             answer(out)
         case "ext-commands":
@@ -9521,8 +9194,6 @@ final class Bench {
                 }]
             }, "recorded": recorded, "settings": SettingsWindow.shared.benchWhere, "routed": ChromePages.last,
                "closeWindow": Keymap.shared.text(.closeWindow), "taken": Extensions.lastTaken,
-               // The helper runs named commands in Chromium (CEF patch 0116).
-               "chromiumRunsNamed": ChromiumExtensionCommands.runsNamed,
                "windows": BrowserWindows.shared.browsers.filter { BrowserWindows.shared.window(for: $0)?.isVisible == true }.count]
             if let path = request["path"] as? String {
                 let dark = request["dark"] as? Bool ?? false
@@ -10885,7 +10556,6 @@ extension Bench {
     static func magnify(_ amount: Double, phase: NSEvent.Phase, at point: NSPoint, in window: NSWindow) -> NSEvent? {
         gesture(hidType: 8, at: point, in: window) { made in
             // IOHID's phase bits, which are not NSEvent.Phase's.
-            made.setIntegerValueField(CGEventField(rawValue: 132)!, value: Int64(ChromiumWheelPhase.gesture(phase)))
             made.setDoubleValueField(CGEventField(rawValue: 113)!, value: amount)
         }
     }
@@ -10899,7 +10569,6 @@ extension Bench {
         // NSEvent deltaX is +1 for left, -1 for right (NSEvent.h).
         gesture(hidType: 16, at: point, in: window) { made in
             made.setIntegerValueField(CGEventField(rawValue: 115)!, value: horizontal > 0 ? 4 : horizontal < 0 ? 8 : 0)
-            made.setIntegerValueField(CGEventField(rawValue: 132)!, value: Int64(ChromiumWheelPhase.gesture(phase)))
         }
     }
 
@@ -11019,23 +10688,6 @@ private final class PaceLatency: @unchecked Sendable {
 
     /// A click on a Chromium page at `at` in its points from the top left,
     /// its middle without: down and up sent to its window.
-    static func click(_ page: ChromiumPage, at: [Double]?) -> [String: Any] {
-        guard let window = page.window else { return ["error": "the page has no window"] }
-        let x = at?.first ?? page.bounds.width / 2, y = at.flatMap { $0.count == 2 ? $0[1] : nil } ?? page.bounds.height / 2
-        let local = CGPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y)
-        let point = page.convert(local, to: nil)
-        func event(_ type: NSEvent.EventType) -> NSEvent? {
-            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
-        }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return ["error": "no event"] }
-        let hit = window.contentView?.hitTest(window.contentView?.superview?.convert(point, from: nil) ?? point)
-        window.sendEvent(down)
-        window.sendEvent(up)
-        return ["clicked": true, "hitPage": hit === page || hit?.isDescendant(of: page) == true, "window": window.windowNumber]
-    }
 
     static func run(_ request: [String: Any], on web: PageView) -> [String: Any] {
         let point = { (key: String) -> CGPoint? in

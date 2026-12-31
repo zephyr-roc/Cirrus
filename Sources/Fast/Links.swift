@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import CoreSpotlight
 import SyncKit
@@ -147,7 +148,6 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Ended with the process, it kept you in the call for everyone else
     /// until it gave up on you.
     @MainActor private func quit() -> NSApplication.TerminateReply {
-        if EngineSwitchQuit.deferQuitIfNeeded() { return .terminateCancel }
         BrowserWindows.shared.prepareToQuit()
         let calls = BrowserWindows.shared.browsers.flatMap { $0.everyTab.filter(\.onCall) }
         calls.forEach { $0.close() }
@@ -231,7 +231,6 @@ final class Links: NSObject, NSApplicationDelegate {
             // coming back (Favicons.pageIcon).
             Favicons.shared.savePagesNow()
             if #available(macOS 15.4, *) { ExtensionNative.endAll() }
-            ChromiumHostStarter.endAll()
             CrashSessions.finish()
         }
     }
@@ -285,8 +284,6 @@ final class Links: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Startup.mark("will launch") }
         defer { MainActor.assumeIsolated { Startup.mark("will launch done") } }
         MainActor.assumeIsolated {
-            ChromiumAccessibilityClient.install()
-            ChromiumProcess.startAhead()
         }
         // Boosts' safe mode is ⌥ held as Yab opens, read now.
         MainActor.assumeIsolated { Boosts.optionAtLaunch = NSEvent.modifierFlags.contains(.option) }

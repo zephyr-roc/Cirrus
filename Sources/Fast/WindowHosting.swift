@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 
@@ -81,7 +82,7 @@ enum WindowHosting {
         /// (ChromiumPage.answerCursorUpdate, R2498).
         override func cursorUpdate(with event: NSEvent) {
             CursorUpdateGuard.run(self) {
-                if !ChromiumPage.answerCursorUpdate(in: window) { super.cursorUpdate(with: event) }
+        super.cursorUpdate(with: event)
             }
         }
     }

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
@@ -1309,10 +1310,6 @@ final class Keymap {
                 }
                 extensionKeys += owner.asleep.flatMap { id in
                     (owner.tipFacts[id]?.keys ?? []).filter { !ExtensionCommands.off(id, $0.command) }.map(\.hotkey)
-                }
-                // And the keys Chrome gave the commands of those that run in Chromium.
-                extensionKeys += (ChromiumExtensionCommands.native(for: owner)?.items ?? []).filter(\.enabled).flatMap { item in
-                    item.commands.compactMap { ExtensionCommands.off(item.id, $0.name) ? nil : $0.hotkey }
                 }
             }
             return Self.pasteStyleKey(key, chosen: chosen, system: system,

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import AppKit
 
@@ -871,8 +872,6 @@ private struct BandPins: View {
     @ObservedObject private var here = ExtensionsHere.shared
     private var extensions: Extensions { here.current }
     /// A Chromium tab's own extensions (ChromiumColumn).
-    @ObservedObject private var column = ChromiumColumn.shared
-    @ObservedObject private var nativePopup = ChromiumPopupHost.shared
     /// Pins a window of the extension's own stands under (ExtensionWindowFrame).
     @ObservedObject private var hung = ExtensionWindowFrame.Hung.shared
 
@@ -882,17 +881,14 @@ private struct BandPins: View {
 
     var body: some View {
         let popup = ExtensionPopup.shared
-        let native = tab.engineKind == .chromium ? tab : nil
-        let pinned = Array((native.map { column.buttons(for: $0) } ?? extensions.buttons.filter(\.pinned)).prefix(Self.most))
-        let nativePopupID = native.flatMap { nativePopup.shownExtension(for: $0) }
-        let nativeDoor = native.map { nativePopup.shownFromDoor(for: $0) } ?? false
-        let popped = native != nil ? nativePopupID != nil && !nativeDoor : popup.isShown && !popup.fromDoor && pinned.contains { $0.id == popup.extensionID }
+        let pinned = Array((extensions.buttons.filter(\.pinned)).prefix(Self.most))
+        let popped = popup.isShown && !popup.fromDoor && pinned.contains { $0.id == popup.extensionID }
         // An extension's own window under one keeps them in, as its popup.
         let hidden = quiet && !popped && !pinned.contains { hung.ids.contains($0.id) }
         ForEach(pinned) { button in
-            PlatePin(button: button, lit: popped && (nativePopupID ?? popup.extensionID) == button.id,
-                     side: Door.Size.band.side, corner: Door.Size.band.corner, native: native) {
-                if let native { column.press(button.id, tab: native) } else { extensions.press(button.id) }
+            PlatePin(button: button, lit: popped && popup.extensionID == button.id,
+                     side: Door.Size.band.side, corner: Door.Size.band.corner, native: nil) {
+                extensions.press(button.id)
             }
             .opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)

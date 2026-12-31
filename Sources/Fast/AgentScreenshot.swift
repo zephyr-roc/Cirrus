@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 
 /// Keep pixels in memory until authorization is checked again at delivery.
@@ -26,21 +27,7 @@ enum AgentScreenshot {
         let page = tab.page
         var shot = PageShot(width: width.map { CGFloat($0) })
         shot.scrollMayMove = true
-        guard let chromium = page as? ChromiumPage else { return try await webKit(tab, page, shot: shot) }
-        var receipt: Set<String>?
-        return try await AgentImageGate.capture(chromium, shot: shot) {
-            guard !tab.gone, tab.builtPage === chromium, !tab.wallet.agentScreenshotBlocked,
-                  await AgentSecrets.check(chromium), case let frames = (try? await chromium.agentFrames()) ?? [],
-                  // A frame with no script context is left out of the
-                  // receipt, as the guard leaves it out; it is not a refusal.
-                  case let tokens = Set(frames.compactMap({ try? chromium.scripts.token($0, tab: chromium.remoteID) })),
-                  !tab.gone, tab.builtPage === chromium, !tab.wallet.agentScreenshotBlocked else { return false }
-            // A safe replacement document cannot authorize pixels captured
-            // from the old document or its old frame inventory.
-            if let receipt, receipt != tokens { return false }
-            receipt = tokens
-            return true
-        }
+        return try await webKit(tab, page, shot: shot)
     }
 
     /// WebKit names a document by its committed navigation and its frames

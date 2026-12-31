@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 
@@ -29,7 +30,6 @@ enum SitePiP {
     /// Yab's window shows it; `gone` is said when WebKit takes it back.
     final class Picture {
         let view: NSView
-        let native: ChromiumVideoPiP?
         /// The window and the place in it the video left.
         let window: NSWindow?
         let rect: CGRect
@@ -39,9 +39,8 @@ enum SitePiP {
         var gone: (() -> Void)?
         var rejectedAutomaticDeparture = false
 
-        fileprivate init(view: NSView, window: NSWindow?, rect: CGRect, shape: CGSize?, controller: NSViewController?, native: ChromiumVideoPiP? = nil) {
+        fileprivate init(view: NSView, window: NSWindow?, rect: CGRect, shape: CGSize?, controller: NSViewController?) {
             self.view = view
-            self.native = native
             self.window = window
             self.rect = rect
             self.shape = shape
@@ -49,9 +48,6 @@ enum SitePiP {
         }
     }
 
-    @MainActor static func nativePicture(_ native: ChromiumVideoPiP, in window: NSWindow?, rect: CGRect) -> Picture {
-        Picture(view: native.surface, window: window, rect: rect, shape: native.state.natural, controller: nil, native: native)
-    }
 
     /// Synthetic native-take boundary only; no PIP.framework swizzle or
     /// private controller is invoked by this test picture. The picture only
@@ -348,7 +344,6 @@ extension Browser {
     /// remains non-owned; never cancel another page from a window guess.
     func automaticPiPReceipt(for picture: SitePiP.Picture, tab: Tab) -> FullscreenPiPDeparture.Receipt {
         if rejectsPendingVideoRequest(for: tab) { return .rejected }
-        if picture.native != nil { return .ordinary }
         guard let window = picture.window else { return .ordinary }
         let center = CGPoint(x: picture.rect.midX, y: picture.rect.midY)
         let exact = tabs.filter { candidate in
@@ -362,9 +357,6 @@ extension Browser {
     /// The tab whose page a video left, where it stood in the window. Nil
     /// for another browser's.
     func tab(for picture: SitePiP.Picture) -> Tab? {
-        if let native = picture.native {
-            return everyTab.first { $0 === native.tab && $0.delegate === self && native.current }
-        }
         guard let window = picture.window else { return nil }
         let center = CGPoint(x: picture.rect.midX, y: picture.rect.midY)
         let shown = tabs.filter { $0.webKitOnly("WebKit PiP lifetime", build: false)?.window === window }

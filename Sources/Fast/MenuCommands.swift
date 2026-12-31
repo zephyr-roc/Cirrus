@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 
@@ -52,20 +53,10 @@ enum MenuCommands {
                     SettingsWindow.shared.showExtension(ExtensionAdd.Step.arrival.rawValue, for: browser)
                 }
             }
-        add(.importExtensions, "Import Extensions", ["Import", "Import Yab Extensions", "import WebKit extensions"],
-            symbol: "puzzlepiece.extension", opens: true, when: { browser in
-                guard PageEngineFactory.chromiumEnabled else { return false }
-                if #available(macOS 15.4, *) {
-                    let native = ChromiumExtensions.of(browser)
-                    return !native.busy && native.canImportWebKitList(browser)
-                }
-                return false
-            }) { browser in
-                if #available(macOS 15.4, *) {
-                    browser.openSettings(.extensions)
-                    ChromiumExtensions.of(browser).importWebKitList(browser)
-                }
-            }
+        add(.importExtensions, "Add Extension Folder", ["WebKit extension", "Load extension"], symbol: "puzzlepiece.extension", opens: true, when: { _ in true }) { browser in
+            browser.openSettings(.extensions)
+            Extensions.here.installFolder()
+        }
         let page: @MainActor (Browser) -> Bool = { $0.active.map { !$0.isBlank } ?? false }
         let web: @MainActor (Browser) -> Bool = { ["http", "https"].contains($0.active?.address?.scheme ?? "") }
         let folder: @MainActor (Browser) -> Bool = { $0.folderHere != nil }

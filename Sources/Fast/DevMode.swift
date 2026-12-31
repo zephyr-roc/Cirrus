@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import WebKit
@@ -1023,15 +1024,10 @@ struct DevSheet: View {
             DevHead(browser: browser, tab: tab, deviceOn: tab.device != nil, consoleCounts: tab.devModel(ConsoleLog.self).counts, side: side, pane: pane, panels: panels)
             Rectangle().fill(Palette.ink.opacity(0.06)).frame(height: 1)
             ZStack {
-                let chromium = tab.usesChromiumDev
                 InspectorDockView(dock: browser.inspectorDock)
-                    .opacity(pane.isWebKit && !chromium ? 1 : 0)
-                    .allowsHitTesting(pane.isWebKit && !chromium)
-                if chromium {
-                    // Waits for its row of tabs to be put away (chromiumDevReady).
-                    ChromiumDevHost(page: tab.chromiumDev?.page)
-                        .opacity(tab.chromiumDevReady > 0 ? 1 : 0)
-                } else if !pane.isWebKit {
+                    .opacity(pane.isWebKit ? 1 : 0)
+                    .allowsHitTesting(pane.isWebKit)
+                if !pane.isWebKit {
                     DevKeyHost {
                         switch pane {
                         case .console: DevConsolePane(browser: browser, tab: tab, log: tab.devModel(ConsoleLog.self), panel: browser.consolePanel)

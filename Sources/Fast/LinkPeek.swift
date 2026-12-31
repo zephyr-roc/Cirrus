@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -154,11 +155,8 @@ extension Browser {
         guard !source.bench, tabs.contains(where: { $0 === source }),
               let web = source.builtPage, web.magnification == 1 else { return }
         let js = "window.__yabPeekForce && __yabPeekForce(\(point.x), \(point.y), \(web.bounds.width))"
-        let input = web as? ChromiumPage
-        let press = input?.beginForceClick()
-        web.run(js, in: .yab) { [weak self, weak source, weak input] result in
+        web.run(js, in: .yab) { [weak self, weak source] result in
             var handled = false
-            defer { if let press { input?.finishForceClick(press, handled: handled) } }
             guard let self, let source, case .success(let value) = result,
                   let href = value as? String, let url = URL(string: href) else {
                 self?.peekView?.press(0)
@@ -1170,14 +1168,7 @@ final class PeekView: NSView {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look(tries + 1) }
             }
         }
-        if let page = web as? ChromiumPage {
-            // Chromium says when the page has drawn. Its progress is only
-            // ever 0.5 or 1, so the reading above waited for the whole load,
-            // the card standing empty all that while.
-            page.afterFirstPaint { _ in show() }
-        } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look(0) }
-        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { show() }
     }
 

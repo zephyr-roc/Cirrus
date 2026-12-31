@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import IOKit.ps
 import WebKit
@@ -408,12 +409,10 @@ extension Browser {
     /// and sound playing in it plays on (T386).
     func hideForClosedWindow() {
         guard let window = BrowserWindows.shared.window(for: self), BrowserWindows.shared.shut(window) else { return }
-        for tab in tabs + parkedTabs { (tab.builtPage as? ChromiumPage)?.sightChanged() }
     }
 
     /// The first window back after a close: its pages in view again.
     func showAfterClosedWindow() {
-        for tab in tabs + parkedTabs { (tab.builtPage as? ChromiumPage)?.sightChanged() }
     }
 
     /// `waiving` names the reasons to stay awake the caller may set aside:
@@ -544,7 +543,6 @@ enum Thrift {
     static var forced = false {
         didSet {
             look()
-            ChromiumEnergySaver.tell()
         }
     }
     /// Everyone told of a change, each owner its own: one gone stops hearing.

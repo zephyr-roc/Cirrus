@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import WebKit
 
@@ -130,9 +131,7 @@ struct ExtensionsPage: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        if PageEngineFactory.chromiumEnabled {
-            ChromiumExtensionsSettings(browser: browser, model: model, extensions: .of(browser))
-        } else if #available(macOS 15.4, *) {
+        if #available(macOS 15.4, *) {
             let extensions = ExtensionsPage.listed(browser, model)
             if let id = model.opened {
                 ExtensionDetail(id: id, browser: browser, model: model, extensions: extensions)
@@ -1291,9 +1290,7 @@ struct StoreOffer: View {
 
     var body: some View {
         if #available(macOS 15.4, *), let tab = browser.active {
-            if tab.engineKind == .chromium {
-                ChromiumStoreOffer(browser: browser, tab: tab, native: .of(browser))
-            } else {
+            Group {
                 Watch(browser: browser, tab: tab, extensions: .shared)
             }
         }

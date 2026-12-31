@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Security
 import SwiftUI
@@ -578,7 +579,6 @@ extension Browser {
         let fresh = !framed && !passkeysOnly && tab.fieldSecret && tab.fieldFresh
         let box = (tab.fieldDocument ?? "") + "/" + (tab.fieldIdentity ?? "")
         if fresh, lists.generated[box] == nil { lists.generated[box] = SuggestRows.strongPassword() }
-        let offer = ChromiumWebAuthn.offer(for: tab)
         let input = SuggestRows.Input(
             yab: yab, yabOn: prefs.usesYabPasswords, managers: managers, host: host,
             secret: tab.fieldSecret, fresh: fresh, named: tab.fieldSecret ? (tab.fieldAccount ?? tab.account(on: host)) : nil,
@@ -591,7 +591,7 @@ extension Browser {
             typed: tab.fieldQuery,
             // A pending conditional get's passkeys, on a box marked webauthn,
             // and Chrome's footer for another device's.
-            passkeys: offer?.passkeys ?? [], passkeysOnly: passkeysOnly, otherPasskey: offer?.request)
+            passkeys: [], passkeysOnly: passkeysOnly, otherPasskey: nil)
         let rows = SuggestRows.build(input)
         guard !rows.isEmpty else {
             suggesting = nil
@@ -664,13 +664,13 @@ extension Browser {
             dropChoice()
             noteFilled(tab)
             pickedInto = tab.id
-            ChromiumWebAuthn.choose(key)
+            return
         case .otherPasskey(let request):
             // The modal sheet for the same request, as a Chromium browser's footer opens its dialog.
             dropChoice()
             noteFilled(tab)
             pickedInto = tab.id
-            ChromiumWebAuthn.chooseOtherDevice(request)
+            return
         case .yab(let login):
             choose(login)
         case .managed(let login):

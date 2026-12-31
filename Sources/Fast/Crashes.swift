@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import os
 
@@ -608,7 +609,7 @@ enum Crashes {
         // The Chromium helper's processes are Yab too. Its browser process
         // lies in the app's Contents/MacOS, and macOS names no bundle for it.
         guard let reported = info["bundleID"] as? String else {
-            return (info["app_name"] as? String)?.hasPrefix("YabCore") == true
+        return false
         }
         return reported == bundle || reported.hasPrefix(bundle + ".helper")
     }

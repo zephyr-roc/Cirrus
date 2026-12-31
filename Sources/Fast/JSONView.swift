@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import WebKit
 
@@ -183,17 +184,9 @@ enum JSONView {
 
     /// Only the selected engine's profile can replace its JSON viewer.
     static func yieldsTo(for tab: Tab) -> String? {
-        if tab.engineKind == .chromium {
-            guard let page = tab.builtPage as? ChromiumPage else { return nil }
-            return yieldsTo(chromium: page.extensions.items, privateMode: page.privateMode)
-        }
         return yieldsTo
     }
 
-    static func yieldsTo(chromium items: [ChromiumExtensions.Item], privateMode: Bool) -> String? {
-        guard !privateMode else { return nil }
-        return items.first { $0.enabled && extensions[$0.id] != nil }.map { extensions[$0.id] ?? $0.name }
-    }
 
     /// The colors of DevTools › Network › Preview, light and dark, for the
     /// page's style sheet.

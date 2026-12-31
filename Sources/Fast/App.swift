@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import AppKit
 
@@ -2301,7 +2302,7 @@ struct ContentView: View {
         // it has no use for a key, and handing it one is a trip to WebKit
         // and back for nothing, lost on the way when Yab isn't the active app.
         let responder = event.window?.firstResponder
-        guard !reserved, let page = (responder as? PageView).map({ $0.url }) ?? (responder as? ChromiumPage).map({ $0.url }),
+        guard !reserved, let page = (responder as? PageView).map({ $0.url }),
               !MailPage.isMail(page) else { return false }
         if let passed = ContentView.passed, PageView.same(passed, event) {
             ContentView.passed = nil
@@ -2356,7 +2357,6 @@ struct ContentView: View {
         // WebKit view takes them as it takes the arrows (register #1693).
         if Keymap.pressFunctionItem(for: event) { return true }
         // Chrome's DevTools have the keys they have in Chrome.
-        if ChromiumDevKeys.take(event) { return true }
         // Network's table has keys of its own, Chrome's: ⌘K clears there.
         if NetKeys.take(event, browser: browser) { return true }
         // The card's own: ⇧⌘P, ⌘P, Escape for the drawer, ⌘K in Console.
@@ -2883,7 +2883,6 @@ struct ContentView: View {
         // Extension keys use the same ownership check here and at the bench.
         // Recording one through Keymap.clash frees Yab's binding first.
         // A Chromium tab's are the keys Chrome gave its extensions' commands.
-        if ChromiumExtensionCommands.take(event, in: browser) { return true }
         if #available(macOS 15.4, *), Extensions.of(browser).take(event) {
             return true
         }
@@ -2974,7 +2973,7 @@ struct ContentView: View {
             // (feedback #153).
             if browser.veiling {
                 browser.undoHiding()
-            } else if (event.window?.firstResponder is PageView || event.window?.firstResponder is ChromiumPage),
+            } else if (event.window?.firstResponder is PageView),
                       browser.canUndoClose(nativeEditor: false) {
                 browser.undoWindow()
             } else {

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import OSLog
 import ImageIO
 import Combine
@@ -233,9 +234,6 @@ enum Web {
         // A DRM extension's overlay pages, iframes and assets a WebKit page
         // of the site embeds. Inert everywhere else: only those scripts load
         // that scheme.
-        if #available(macOS 15.4, *) {
-            config.setURLSchemeHandler(ChromiumDRMResources.shared, forURLScheme: "chrome-extension")
-        }
         if !LinkGap.cut("ua") { config.applicationNameForUserAgent = Web.userAgentName }
         if LinkGap.cut("prefs") {
             if !LinkGap.cut("localnet") { MainActor.assumeIsolated { LocalNetwork.protect(config.userContentController) } }
@@ -313,32 +311,12 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         if let builtPage { return builtPage }
         // Choose before restoring a retained controller or creating a page.
         if !replacingEngine { engineKind = engineFactory.opening(self) }
-        if let sleeping = sleepingChromium {
-            sleepingChromium = nil
-            if sleeping.remoteID != nil, engineKind == .chromium, sleeping.profile == chromiumProfile {
-                builtPage = sleeping
-                sleeping.events = delegate as? any PageEvents
-                sleeping.stateEvents = self
-                sleeping.restoreFromSleep()
-                return sleeping
-            }
-            // A helper loss, profile move or engine change cannot reuse the
-            // old native controller. Retire it before the ordinary wake path.
-            sleeping.retire(call: false, pictureInPicture: false)
-        }
-        siteEngineProfile = chromiumProfile
         let made = OpenTrace.time("build") { engineFactory.make(self, engineKind) }
         // A factory without the asked engine (no helper, Intel) makes what it has.
         if made.engine != engineKind { engineKind = made.engine }
         builtPage = made
         made.events = delegate as? any PageEvents
         made.stateEvents = self
-        if made.engine == .chromium {
-            let factor = address?.scheme?.hasPrefix("http") == true
-                ? CGFloat(PageAppearance.zoom(host: address?.host(), privatePage: shy)) : 1
-            if abs(made.pageZoom - factor) > 0.004 { made.pageZoom = factor }
-            zoom = factor
-        }
         made.webKit?.watchVideoOpening()
         return made
     }
@@ -347,24 +325,9 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     var built: PageView? { builtPage?.webKit }
     @ObservationIgnored private(set) var builtPage: (any PageHandle)? {
         didSet {
-            ChromiumTabGroups.shared.changed()
             // A code card's "Fill on" button needs the page waiting for it.
             if waitingCode != nil, (oldValue == nil) != (builtPage == nil) { MailCodeState.boxMoved() }
         }
-    }
-    /// Chromium keeps its browser/controller while the renderer is discarded.
-    @ObservationIgnored private var sleepingChromium: ChromiumPage?
-    @ObservationIgnored private var sleepAttempt: UUID?
-    /// Attach a Chrome-created native document without navigating or applying
-    /// the new-navigation DRM fallback. Its live request context already exists.
-    func prepareChromiumPageForAdoption(profile: String) -> ChromiumPage? {
-        guard !gone, builtPage == nil, engineKind == .chromium else { return nil }
-        let page = ChromiumPage(tab: self, profile: profile)
-        siteEngineProfile = profile
-        builtPage = page
-        page.events = delegate as? any PageEvents
-        page.stateEvents = self
-        return page
     }
     @ObservationIgnored let engineFactory: PageEngineFactory
     @ObservationIgnored var siteEngineTurn = 0
@@ -390,7 +353,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// The default engine changed while this tab's page was up. It keeps that
     /// engine and takes this one when it next builds a page (waking).
     @ObservationIgnored var enginePendingDefault: PageEngineKind?
-    @ObservationIgnored var chromiumDRMExtensions: ChromiumDRMExtensions?
     private(set) var engineKind: PageEngineKind {
         willSet { relay.send(\.engineKind, newValue) }
     }
@@ -504,9 +466,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// (docs/evidence/tab-open-2026-10-13.md). WebKit's own call for this,
     /// Safari's; the page that loads then goes in the same process.
     func warm() {
-        guard (builtPage?.engine ?? engineFactory.upcoming(self, at: address)) == .webKit else {
-            (page as? ChromiumPage)?.warmUp(); return
-        }
         guard let web = webKitOnly("WebKit process warm-up") else { return }
         if web.responds(to: Tab.launchSelector) { web.perform(Tab.launchSelector) }
         OpenTrace.mark("warm \(OpenTrace.process(web))")
@@ -515,7 +474,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     }
     private static let launchSelector = NSSelectorFromString("_launchInitialProcessIfNecessary")
     /// The spare for a Chromium window: its helper is its own process, nothing shares the first frame with it.
-    var warmsSoon: Bool { (builtPage?.engine ?? engineFactory.upcoming(self, at: address)) == .chromium }
+    var warmsSoon: Bool { false }
 
     /// A view whose process this tab's page is to be made in, when it is
     /// built (Browser.wakeInSpare), and what to do once the page is under
@@ -1016,7 +975,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         retoneArrival += 1
         let arrival = retoneArrival
         // Each look at a Chromium page is a whole window read back and encoded.
-        for delay in builtPage?.engine == .chromium ? [1.0, 3.5] : [0.4, 1.0, 2.0, 3.5] {
+        for delay in [0.4, 1.0, 2.0, 3.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.retoneArrival == arrival else { return }
                 self.retone(fresh: true, color: self.tone == nil || self.lastY <= 1)
@@ -1031,23 +990,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// says nothing and the window's own look stands.
     private func reshade(_ web: any PageHandle, fresh: Bool) {
         let document = toneGate.document
-        // A Chromium page as it is shown, after a scroll: its helper reads it
-        // off the page's surface scaled to a few pixels, and says only how
-        // light it is (ChromiumPage.lightness). A fresh look, at an arrival,
-        // waits for the page's next frame, as the picture below does.
-        if !fresh, let page = web as? ChromiumPage, ChromiumPage.surfaceTone {
-            page.lightness { [weak self] result in
-                switch result {
-                case .success(let light):
-                    guard let self, self.builtPage === web, self.toneGate.document == document, !self.isBlank, let light else { return }
-                    self.reshaded(light)
-                case .failure(let error):
-                    // A helper without page.tone: the picture, from now on.
-                    if error is ChromiumPage.ToneUnavailable, !ChromiumPage.surfaceTone { self?.reshade(web, fresh: fresh) }
-                }
-            }
-            return
-        }
         web.snapshot(PageShot(width: 16, afterUpdates: fresh)) { [weak self] image, _ in
             MainActor.assumeIsolated {
                 guard let self, self.builtPage === web, self.toneGate.document == document, !self.isBlank,
@@ -1270,10 +1212,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         let webpage = address?.scheme?.hasPrefix("http") == true
         let handle = page
         let fonts = PageFonts.read()
-        if let chromium = handle as? ChromiumPage {
-            chromium.minimumFont(webpage ? min(24, max(0, fonts.minimum)) : 0)
-            chromium.pageFamilies(PageFamilies.names(fonts))
-        } else if let web = WebKitOnly.page(handle, for: "Native minimum font size") {
+        if let web = WebKitOnly.page(handle, for: "Native minimum font size") {
             web.configuration.preferences.minimumFontSize = webpage
                 ? CGFloat(min(24, max(0, fonts.minimum))) : 0
             PageFamilies.apply(fonts, to: web.configuration.preferences)
@@ -1413,12 +1352,12 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     }
 
     private func muteHere(_ on: Bool) {
-        guard engineKind == .chromium || AudioWatch.canMute else { return }
+        guard AudioWatch.canMute else { return }
         muted = on
         // Chromium discards the document but keeps its controller. A mute
         // changed while asleep must reach that controller too, before its
         // queued restore; otherwise it wakes with the old WebContents mute.
-        let audioPage: (any PageHandle)? = builtPage ?? sleepingChromium
+        let audioPage: (any PageHandle)? = builtPage
         (audioPage as? any PageAudioControl)?.setAudioMuted(on)
     }
 
@@ -1618,7 +1557,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// back with it (Browser.devFollows).
     @ObservationIgnored var devKept: DevPane?
     /// Chrome's DevTools of this tab, while it has a card (ChromiumDevTools.swift).
-    @ObservationIgnored var chromiumDev: ChromiumDevFrontend?
     /// Goes up as they come up, for the card to show them.
     var chromiumDevReady = 0
     /// Documents committed in this tab, counted: its inspector put away
@@ -2263,39 +2201,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         let web = OpenTrace.time("build.webview") { PageView(frame: .zero, configuration: configuration) }
         web.navigationEvents.keepsOpener = { [weak self] in self?.scripted != nil }
         web.navigationEvents.sentByYab = { [weak self] in self?.engineSent }
-        if engineFactory.kinds.contains(.chromium) {
-            let originalProfile = chromiumProfile
-            web.navigationEvents.routeSiteEngine = { [weak self] request, byPerson in
-                guard let self, !self.gone, self.chromiumProfile == originalProfile else { throw CancellationError() }
-                return try await self.routeSiteEngine(request, byPerson: byPerson)
-            }
-            web.navigationEvents.prepareChromiumCookies = { [weak self, weak web] url in
-                guard let self, let web, !self.gone, self.chromiumProfile == originalProfile else { throw CancellationError() }
-                // Reading the native profile plan is inert. Constructing its
-                // bridges claims that directory, so wait for actual prior
-                // Chromium use or an explicit site-engine route.
-                guard ChromiumDRMCookies.needsPreparation(self) else { return }
-                // What the bridges couldn't do costs a cookie or an extension on
-                // this page, never the page: a canceled hop of a sign-in looked
-                // like the site refusing it.
-                do { try await ChromiumDRMCookies.of(self).prepare(for: url, in: .webKit, page: self.id) }
-                catch { NSLog("Cookie bridge: not carried before a WebKit page: %@", String(describing: type(of: error))) }
-                guard !self.gone else { throw CancellationError() }
-                if !self.shy {
-                    do {
-                        let extensions = try self.chromiumDRMExtensions ?? ChromiumDRMExtensions(tab: self, web: web)
-                        self.chromiumDRMExtensions = extensions
-                        try await extensions.prepare(url)
-                    } catch { NSLog("Chromium extensions: not ready for a WebKit page: %@", String(describing: type(of: error))) }
-                    guard !self.gone else { throw CancellationError() }
-                }
-            }
-        }
-        if engineFactory.kinds.contains(.chromium) {
-            web.navigationEvents.redirected = { [weak self] url in ChromiumDRMCookies.session(of: self)?.touched(url, by: .webKit, in: self?.id) }
-            web.navigationEvents.prepareFrame = { [weak self] url in await ChromiumDRMCookies.session(of: self)?.prepareFrame(url, in: self?.id) }
-            web.navigationEvents.committed = { [weak self] url in ChromiumDRMCookies.session(of: self)?.pageCommitted(url, by: .webKit, in: self?.id) }
-        }
         if sibling != nil || spare != nil { configuration.perform(Tab.relatedSelector, with: nil) }
         if let spare {
             OpenTrace.mark("build.related \(OpenTrace.process(spare)) \(OpenTrace.process(web))")
@@ -2568,10 +2473,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     private func applyPageAppearance() {
         guard let handle = builtPage else { return }
         let fonts = PageFonts.read()
-        if let chromium = handle as? ChromiumPage {
-            chromium.minimumFont(address?.scheme?.hasPrefix("http") == true ? min(24, max(0, fonts.minimum)) : 0)
-            chromium.pageFamilies(PageFamilies.names(fonts))
-        } else if let web = WebKitOnly.page(handle, for: "Native page appearance preferences") {
+        if let web = WebKitOnly.page(handle, for: "Native page appearance preferences") {
             web.configuration.preferences.minimumFontSize = address?.scheme?.hasPrefix("http") == true
                 ? CGFloat(min(24, max(0, fonts.minimum))) : 0
             PageFamilies.apply(fonts, to: web.configuration.preferences)
@@ -2608,11 +2510,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         veils = css
         // A new document: what the pointer was on is the last one's.
         if SiteItems.shared.pointed[id] != nil { SiteItems.shared.pointed[id] = nil }
-        if let chromium = builtPage as? ChromiumPage {
-            chromium.scripts.arm(css: css, host: host ?? PageScripts.host(of: url ?? address), to: url)
-            Userscripts.shared.newDocument(self)
-            return
-        }
         guard let built else { return }
         PageScripts.arming {
             let controller = built.configuration.userContentController
@@ -3575,12 +3472,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         // A warm spare already owns an about:blank Chromium renderer.
         // WebUI needs a browser created at its URL; only an empty document
         // can be discarded here. Live Chromium pages are preserved by send.
-        if ChromePages.needsChromium(url), let builtPage, builtPage.engine == .chromium,
-           builtPage.url == nil || builtPage.url?.absoluteString == "about:blank" {
-            // rest() has no address to retire on an untouched spare.
-            discard()
-            return goFresh(to: url)
-        }
         httpNavigation = onNavigate?(url) ?? HTTPNavigation(input: nil, destination: url)
         engineSent = url
         if fresh { return goFresh(to: url) }
@@ -3802,51 +3693,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// Back still going back. What was typed and not sent is the one thing
     /// that can't come back, which is why the browser asks `unsaved` first.
     func sleep(picture: Data?, reason: FeedbackDiagnostics.SleepReason = .other, maySleep: (() -> Bool)? = nil, done: ((Bool) -> Void)? = nil) {
-        if let chromium = builtPage as? ChromiumPage {
-            guard let url = address, sleepAttempt == nil else { done?(false); return }
-            let attempt = UUID(), revision = engineNavigationRevision
-            sleepAttempt = attempt
-            Task { @MainActor [weak self, weak chromium] in
-                guard let self, let chromium else { done?(false); return }
-                guard self.sleepAttempt == attempt else { done?(false); return }
-                // Revalidate when the queued task starts, before Chromium
-                // destroys the document. A visit may have superseded the request.
-                guard maySleep?() != false else {
-                    self.sleepAttempt = nil
-                    done?(false); return
-                }
-                let accepted = await chromium.discardForSleep()
-                guard self.sleepAttempt == attempt else { done?(false); return }
-                self.sleepAttempt = nil
-                guard accepted else { done?(false); return }
-                guard !self.gone, self.builtPage === chromium,
-                      self.engineNavigationRevision == revision, maySleep?() != false else {
-                    if self.builtPage === chromium { chromium.restoreFromSleep() }
-                    done?(false); return
-                }
-                self.carriedEntry = self.currentEntry
-                self.notePlace(); self.keep(picture)
-                // Its last frame goes, as a WebKit page's does (discard): it
-                // sleeps under its picture, and a still kept for every tab
-                // that ever slept filled the stills' budget in the app.
-                PageStills.shared.forget(self.id)
-                self.pending = url
-                self.sleepingChromium = chromium
-                self.builtPage = nil
-                chromium.events = nil; chromium.stateEvents = nil
-                chromium.removeFromSuperview()
-                self.loading = false
-                self.ears.stop(); self.tuneWatch.stop()
-                // The discarded document cannot own a stale Wait/Reload ask.
-                // This is retirement, not a fabricated responsiveness pong.
-                let dismissDeaf = self.deafAsked && self.asks.first?.kind == .stuck
-                self.deaf = nil; self.deafAsked = false; self.deafQuiet = .distantPast
-                if dismissDeaf { (self.delegate as? Browser)?.dismissAsk(self) }
-                if !self.shy { FeedbackDiagnostics.shared.slept(reason) }
-                done?(true)
-            }
-            return
-        }
         let wasAwake = !asleep
         defer {
             if wasAwake, asleep, !shy {
@@ -3947,11 +3793,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         // frame in the GPU process for as long as the tab slept (CEF 0117,
         // evals/chromium-memory). The picture of a page in the back is the
         // last frame it showed, as ⌃Tab's is.
-        if let native = builtPage as? ChromiumPage, native.window == nil || native.isHiddenOrHasHiddenAncestor {
-            let kept = native.lastPicture
-            PageStills.shared.picture(of: id, width: .greatestFiniteMagnitude) { encode($0 ?? kept) }
-            return
-        }
         builtPage.snapshot(PageShot()) { image, _ in encode(image) }
     }
 
@@ -3960,15 +3801,8 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// page asleep offers the picture it went to sleep with. A tab brought
     /// back from last session and never opened has none.
     func glance(width: CGFloat, _ done: @escaping (NSImage?) -> Void) {
-        let native = builtPage as? ChromiumPage
-        let kept = native?.lastPicture ?? cover ?? lookAtPicture()
+        let kept = cover ?? lookAtPicture()
         guard let builtPage, builtPage.bounds.width > 0 else { return done(kept) }
-        // Chromium draws only what is on screen: a page in the back is the
-        // last frame it showed, kept when it was left, or the one taken while it was in front.
-        if let native, native.window == nil || native.isHiddenOrHasHiddenAncestor {
-            PageStills.shared.picture(of: id, width: width) { done($0 ?? kept) }
-            return
-        }
         builtPage.snapshot(PageShot(width: width, afterUpdates: false)) { image, _ in
             MainActor.assumeIsolated { done(image ?? kept) }
         }
@@ -4402,12 +4236,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         forgetPicture()
         goSerial &+= 1
         let serial = goSerial
-        if let sleeping = sleepingChromium, sleeping.remoteID != nil,
-           sleeping.profile == chromiumProfile,
-           engineFactory.upcoming(self, at: url) == .chromium {
-            _ = page // Restore the same native controller, never replay its URL.
-            return true
-        }
         if (builtPage?.engine ?? engineFactory.upcoming(self, at: url)) != .webKit {
             page.navigate(to: URLRequest(url: url))
             return true
@@ -4473,7 +4301,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// page that waits on the keychain has macOS ask once more. An agent's
     /// or an extension's reload never brings that window up.
     func askKeychainAgain() {
-        if failure == PageLoadFailure.needsKeychain { ChromiumSafeStorage.launch.askAgain() }
     }
 
     /// Again from the network. A view that has lost its document is given
@@ -4549,7 +4376,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
             }
             await store.removeData(ofTypes: types, for: theirs)
             // Both engines share the sign-in, whichever shows this page.
-            await ChromiumSiteData.clearCookies(site: Browser.site(host), page: self?.builtPage as? ChromiumPage)
             self?.reload()
         }
     }
@@ -4603,7 +4429,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         onPaid = nil
         onFilesAway = nil
         discard()
-        ChromiumPrivateProfiles.release(self)
         let which = lingerNote.isEmpty ? address?.host() ?? address?.scheme ?? "" : lingerNote
         Lingering.expectGone(self, "a closed tab", detail: which)
         // An extension's own page shares its extension's controller.
@@ -4658,12 +4483,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
 
     private func discard() {
         sleepAttempt = nil
-        if let sleeping = sleepingChromium {
-            sleepingChromium = nil
-            sleeping.retire(call: false, pictureInPicture: false)
-        }
-        chromiumDRMExtensions?.detach()
-        chromiumDRMExtensions = nil
         cancelVideoOpening()
         // Asleep, put down or closed: the next look builds it afresh, under
         // the picture it slept with, if any (`cover`).
@@ -5132,11 +4951,7 @@ final class ScrollRelay: NSObject, PageScriptReceiving {
             // With no main-frame reply its gesture simply stays on the page.
             guard message.frame.isMain, let gesture = body["gesture"] as? Int else { return }
             MainActor.assumeIsolated {
-                if let page = tab?.builtPage as? ChromiumPage {
-                    page.swipe.answer(free: side == "free", gesture: gesture, finished: body["finished"] as? Bool == true)
-                } else {
                     tab?.webKitOnly("WebKit scroll acknowledgements", build: false)?.answer(free: side == "free", gesture: gesture, finished: body["finished"] as? Bool == true)
-                }
             }
             return
         }

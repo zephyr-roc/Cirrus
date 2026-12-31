@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 
 /// An agent's permission to work in a tab never includes extension vaults or
@@ -146,7 +147,7 @@ enum AgentSecrets {
         }
         // An extension's own PDF is still an extension document. Only the
         // browser's fixed component may be treated as a document renderer.
-        guard !protected(page.url) || (page is ChromiumPage && builtInPDFViewer(page.url)) else {
+        guard !protected(page.url) else {
             return refuse("extension page", "extension address")
         }
         // A PDF has no fields to type a phrase into.
@@ -159,7 +160,6 @@ enum AgentSecrets {
             } catch { skipped("probe failed: \(error)") }
             return nil
         }
-        guard let chromium = page as? ChromiumPage else {
             let frames = await withCheckedContinuation { continuation in
                 page.childFrames { continuation.resume(returning: $0) }
             }
@@ -168,38 +168,6 @@ enum AgentSecrets {
                 if let reason = await probe(frame) { return refuse(reason, reason) }
             }
             return true
-        }
-        // Chromium: every attached renderer, with authenticated origins. A
-        // frame that appears while checking is checked on the next pass.
-        var checked = Set<String>()
-        for pass in 0..<3 {
-            let frames: [PageFrame]
-            do { frames = try await chromium.agentFrames() } catch {
-                skipped("frame inventory: \(error)")
-                if pass == 0, let reason = await probe(nil) { return refuse(reason, reason) }
-                return true
-            }
-            var fresh = false
-            for frame in frames {
-                let origin = URL(string: frame.origin.scheme + "://" + frame.origin.host)
-                let pdfViewer = builtInPDFViewer(frame.url) && builtInPDFViewer(origin)
-                guard pdfViewer || (!protected(frame.url) && !protected(origin)) else {
-                    return refuse(frame.isMain ? "extension page" : "extension frame", "extension frame")
-                }
-                guard let token = try? chromium.scripts.token(frame, tab: chromium.remoteID) else {
-                    skipped("a frame without a script context"); continue
-                }
-                guard checked.insert(token).inserted else { continue }
-                fresh = true
-                if pdfViewer { continue }
-                if let reason = await probe(frame) { return refuse(reason, reason) }
-            }
-            if !fresh || pass == 2 {
-                if fresh { skipped("frames still changing after three passes") }
-                return true
-            }
-        }
-        return true
     }
 
     /// Something the guard could not look at, for the helper's log.

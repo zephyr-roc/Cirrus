@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Carbon.HIToolbox
 import SwiftUI
 import WebKit
@@ -944,14 +945,6 @@ final class PageHolder: NSView {
     /// Element fullscreen borrows the view; unlike StageView, this holder's
     /// layout only sizes an attached page. Return only the same live tab's
     /// detached view, never a page already handed to the browser or a peek.
-    func returnFromFullscreen(_ page: ChromiumPage) {
-        guard window != nil, !tab.gone, tab.builtPage === page,
-              page.superview == nil else { return }
-        page.autoresizingMask = []
-        page.frame = bounds
-        addSubview(page, positioned: .below, relativeTo: pull)
-        claimPull()
-    }
 
     private func fit() {
         let page = pageFrame
@@ -961,9 +954,6 @@ final class PageHolder: NSView {
         }
         if pull.frame != page { pull.frame = page }
         // A lent Chromium page's placeholder (#1214) covers the page's room.
-        if let stand = (tab.builtPage as? ChromiumPage)?.media.placeholder, stand.superview === self, stand.frame != page {
-            stand.frame = page
-        }
         // Once handed to a stage, only that stage may size the same page.
         guard let web = tab.builtPage, web.superview === self, web.frame != page else { return }
         web.frame = page

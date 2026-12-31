@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 import PDFKit
 
@@ -10,20 +11,12 @@ enum AgentPDF {
 
     static func isDocument(_ page: any PageHandle) async throws -> Bool {
         if let web = page.webKit { return web.webKitShowsPDF }
-        guard let page = page as? ChromiumPage else { return false }
-        if page.originalPDFPresence.ready != nil || AgentSecrets.builtInPDFViewer(page.url) { return true }
-        // This determines which reader to use, never authorizes bytes. In
-        // particular a filename ending in .pdf is not proof of a PDF source.
-        let type = try await page.call("return document.contentType", in: .agent, gesture: false) as? String
-        return type.map { PDFPaper.types.contains($0.lowercased()) } ?? false
+        return false
     }
 
     static func text(_ page: any PageHandle) async throws -> String {
         let data: Data
-        if let chromium = page as? ChromiumPage {
-            if chromium.originalPDFPresence.ready != nil { data = try await chromium.originalPDFBytes() }
-            else { data = try await chromium.sourcePDFBytes() }
-        } else if let web = page.webKit, web.webKitShowsPDF {
+        if let web = page.webKit, web.webKitShowsPDF {
             let navigation = web.navigationEvents.documentNavigation, url = web.url
             let displayed = await withCheckedContinuation { continuation in
                 PDFPaper.displayedBytes(web) { continuation.resume(returning: $0) }
@@ -49,7 +42,6 @@ enum AgentPDF {
     static func read(_ tab: Tab, snapshot: Bool, done: @escaping @MainActor ([String: Any]) -> Void) {
         let page = tab.page
         let address = tab.address, title = tab.title
-        let turn = (page as? ChromiumPage)?.documentTurn
         let navigation = page.webKit?.navigationEvents.documentNavigation
         Task { @MainActor in
             do {
@@ -58,7 +50,7 @@ enum AgentPDF {
                 // words are read like any page's.
                 let text = try await text(page)
                 guard tab.builtPage === page, await AgentSecrets.check(page) else { throw AgentSecrets.Refused(page) }
-                guard tab.address == address, (page as? ChromiumPage)?.documentTurn == turn,
+                guard tab.address == address, 
                       page.webKit?.navigationEvents.documentNavigation == navigation else { throw CancellationError() }
                 let cut = text.count > 120_000
                 let words = cut ? String(text.prefix(120_000)) : text

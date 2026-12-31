@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 
@@ -987,7 +988,6 @@ struct HistoryPage: View {
 struct AboutPage: View {
     @ObservedObject var browser: Browser
     @ObservedObject var model: SettingsModel
-    @State private var chromium = ChromiumProcess.shared.chromiumVersion
     var body: some View {
         Section {
             VStack(spacing: 4) {
@@ -1000,10 +1000,7 @@ struct AboutPage: View {
                 Text("Version \(Updater.version)").foregroundStyle(.secondary)
                 // The engine's own number, as the helper read it from CEF;
                 // absent on WebKit and before the helper says hello.
-                if let chromium {
-                    Text("Chromium \(chromium)").foregroundStyle(.secondary)
-                }
-                Text("A browser for your Mac.")
+                Text("Cirrus · WebKit")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.top, 6)
@@ -1015,13 +1012,6 @@ struct AboutPage: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .accessibilityElement(children: .combine)
-            .task {
-                // Pages run on Chromium, so its helper is up or starting
-                // from launch: wait for its hello.
-                guard chromium == nil, PageEngineFactory.chromiumEnabled,
-                      let core = try? await ChromiumProcess.shared.connection() else { return }
-                chromium = await core.chromiumVersion
-            }
         }
         StampAboutSection()
         Section {

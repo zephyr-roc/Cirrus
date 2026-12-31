@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 
 /// A factory advertises only engines it can actually construct. A restored
@@ -11,39 +12,18 @@ struct PageEngineFactory {
 
     init(kinds: Set<PageEngineKind>, sites: SiteEngineSettings? = nil, followsGlobalSelection: Bool = false,
          make: @escaping @MainActor (Tab, PageEngineKind) -> any PageHandle) {
-        self.kinds = kinds
+        self.kinds = [.webKit]
         self.sites = sites ?? .shared
         self.followsGlobalSelection = followsGlobalSelection
         self.make = make
     }
 
-    static var requestedEngine: PageEngineKind? {
-        PageEngineSelection.requested(defaults: Store.settings.string(forKey: PageEngineSelection.key),
-                                      environment: ProcessInfo.processInfo.environment["YAB_ENGINE"],
-                                      permitted: Store.development || Store.testing,
-                                      bundledChromium: PageEngineSelection.bundledChromium)
-    }
+    static var requestedEngine: PageEngineKind? { .webKit }
+    static var chromiumEnabled: Bool { false }
+    static var chromiumAvailable: Bool { false }
 
-    static var chromiumEnabled: Bool { requestedEngine == .chromium }
-
-    /// Payload capability is independent of the global default. A persisted
-    /// site override and a native adopted tab must still work under WebKit.
-    static var chromiumAvailable: Bool {
-        PageEngineSelection.supportsChromium && (PageEngineSelection.bundledChromium || chromiumEnabled)
-    }
-
-    static var standard: PageEngineFactory {
-        EngineSwitchGlobal.install()
-        return PageEngineFactory(kinds: chromiumAvailable ? [.webKit, .chromium] : [.webKit], followsGlobalSelection: true) { tab, kind in
-            PageEngineSelection.record(kind)
-            if kind == .chromium { return ChromiumPage(tab: tab) }
-            return tab.buildWebKitPage()
-        }
-    }
-
-    func resolved(_ kind: PageEngineKind) -> PageEngineKind {
-        kinds.contains(kind) ? kind : .webKit
-    }
+    static var standard: PageEngineFactory { .webKitOnly }
+    func resolved(_ kind: PageEngineKind) -> PageEngineKind { .webKit }
 }
 
 /// The current committed entry, independent of an engine's back-stack token.

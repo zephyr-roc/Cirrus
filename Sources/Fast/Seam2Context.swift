@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 
 /// The local space identity of a persistent engine profile. A view cannot
@@ -6,10 +7,4 @@ import Foundation
 protocol PageSpaceContext: AnyObject {
     var profileSpaceID: UUID? { get }
     func usesSignIns(of space: UUID) -> Bool
-}
-
-extension ChromiumPage: PageSpaceContext {
-    func usesSignIns(of space: UUID) -> Bool {
-        !privateMode && profile == ChromiumPersistentProfiles.profile(store: Spaces.store(for: space), placement: space)
-    }
 }

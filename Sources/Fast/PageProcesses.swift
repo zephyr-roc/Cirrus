@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import WebKit
 import os
@@ -36,11 +37,7 @@ enum PageProcesses {
     /// WebKit without it.
     static func census() -> [Process]? {
         dispatchPrecondition(condition: .onQueue(.main))
-        let remote = Dictionary(grouping: ChromiumProcess.shared.livePages.compactMap { page in
-            page.contentProcess.map { ($0, page) }
-        }, by: { $0.0 }).map { pid, entries in
-            Process(pid: pid, views: entries.map { $0.1 }, footprint: Browser.footprint(pid))
-        }
+        let remote: [Process] = []
         let selector = NSSelectorFromString("_webContentProcessInfo")
         guard WKProcessPool.responds(to: selector) else { return remote.isEmpty ? nil : remote }
         // The list and what is in it kept for as long as they are read.

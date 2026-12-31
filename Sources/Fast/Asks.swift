@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import AVFoundation
 import Combine
@@ -494,10 +495,10 @@ extension Browser {
 
     func askCapture(_ webView: NSView, _ origin: PageOrigin, _ type: PageCapture,
                     _ decisionHandler: @escaping @MainActor (PagePermission) -> Void) {
-        let nativeLifetime = (webView as? ChromiumPage)?.questionRequests.presentingPermission
+        let nativeLifetime: PageFileRequest? = nil
         guard nativeLifetime?.isActive != false else { decisionHandler(.deny); return }
         let owner = (webView as? any PageHandle).flatMap({ self.tab(owning: $0) })
-        let privateTab = owner?.shy == true || (webView as? ChromiumPage)?.privateMode == true
+        let privateTab = owner?.shy == true
         let host = origin.host.isEmpty ? (owner?.address?.host() ?? "This page") : origin.host
         let site = origin.host.isEmpty
             ? Self.origin(of: owner?.address)
@@ -720,7 +721,6 @@ extension Browser {
         var visit = visits[tab.id].flatMap { $0.page == page ? $0 : nil } ?? CaptureVisit(tab: tab, page: page, grants: [:])
         visit.grants[site, default: []].insert(type)
         visits[tab.id] = visit
-        ChromiumPermissions.changed()
     }
 
     /// What Chromium holds of each live visit's yes, for the pages of one of
@@ -735,7 +735,7 @@ extension Browser {
         visits.values.flatMap { visit -> [(site: String, types: Set<PageCapture>)] in
             guard let tab = visit.tab, !tab.gone, tab.engineKind == .chromium,
                   origin(of: tab.address) == visit.page,
-                  ((tab.builtPage as? ChromiumPage)?.profile ?? tab.chromiumProfile) == profile else { return [] }
+                  tab.chromiumProfile == profile else { return [] }
             return visit.grants.map { ($0.key, $0.value) }
         }
     }
@@ -745,12 +745,10 @@ extension Browser {
     static func visitMoved(_ tab: Tab) {
         guard let visit = visits[tab.id], tab.gone || origin(of: tab.address) != visit.page else { return }
         visits[tab.id] = nil
-        ChromiumPermissions.changed()
     }
 
     static func forgetVisit(_ tab: Tab) {
         guard visits.removeValue(forKey: tab.id) != nil else { return }
-        ChromiumPermissions.changed()
     }
 
     static func allowedThisVisit(_ tab: Tab, _ site: String, _ type: PageCapture) -> Bool? {
@@ -835,7 +833,7 @@ extension Browser {
     /// an app that isn't Safari (Whereabouts.swift): a grant alone left the
     /// page waiting for ever with no macOS window (feedback #142).
     func askLocation(_ webView: NSView, _ origin: PageOrigin, _ decisionHandler: @escaping @MainActor (PagePermission) -> Void) {
-        let nativeLifetime = (webView as? ChromiumPage)?.questionRequests.presentingPermission
+        let nativeLifetime: PageFileRequest? = nil
         Whereabouts.shared.whenKnown { [weak self, weak webView] in
             guard let self, let webView, nativeLifetime?.isActive != false else { return decisionHandler(.deny) }
             self.decideLocation(webView, origin, nativeLifetime: nativeLifetime, decisionHandler)
@@ -939,7 +937,7 @@ extension Browser {
 
     func askNotifications(_ webView: NSView, _ origin: PageOrigin,
                           _ decisionHandler: @escaping @MainActor (Bool) -> Void) {
-        let nativeLifetime = (webView as? ChromiumPage)?.questionRequests.presentingPermission
+        let nativeLifetime: PageFileRequest? = nil
         guard nativeLifetime?.isActive != false else { decisionHandler(false); return }
         let site = Self.origin(scheme: origin.scheme, host: origin.host, port: origin.port)
         if let said = SiteNotices.said(site) {
@@ -2092,7 +2090,6 @@ extension Tab {
     /// Through the call's own switch where there is one (Meet, Zoom), so the page
     /// and everyone on the call see it too; else WebKit's.
     func muteMicrophone(_ on: Bool) {
-        if let page = builtPage as? ChromiumPage, page.routeNativeCallSwitch("toggleMicrophone", muted: on) { return }
         if let muted = pageMic {
             if microphone == .muted, !on { builtPage?.setMicrophoneCapture(.active) }
             if muted != on { pressCall("mic") }
@@ -2102,7 +2099,6 @@ extension Tab {
     }
 
     func turnCamera(_ on: Bool) {
-        if let page = builtPage as? ChromiumPage, page.routeNativeCallSwitch("toggleCamera", muted: !on) { return }
         if let off = pageCamera {
             if camera == .muted, on { builtPage?.setCameraCapture(.active) }
             if off == on { pressCall("camera") }
@@ -2117,12 +2113,8 @@ extension Tab {
 
     /// Off, and asked again next time.
     func forgetCapture() {
-        if let page = builtPage as? ChromiumPage {
-            page.stopNativeUserMedia()
-        } else {
             builtPage?.setCameraCapture(.none)
             builtPage?.setMicrophoneCapture(.none)
-        }
         Browser.forgetVisit(self)
         guard !shy, let host = address?.host() else { return }
         let site = Browser.origin(of: address)

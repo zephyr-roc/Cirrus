@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 
 enum PageLoadFailure {
@@ -16,7 +17,6 @@ enum PageLoadFailure {
     static let needsKeychain = "Yab needs “Yab Safe Storage” from your keychain to open this page.\nTry again and choose Always Allow"
 
     static func message(domain: String, code: Int) -> String {
-        if domain == ChromiumSafeStorage.Unavailable.errorDomain { return needsKeychain }
         if domain == "net" {
             switch code {
             case -105, -137: return "Nothing answers at this address"

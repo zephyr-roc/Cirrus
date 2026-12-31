@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import UniformTypeIdentifiers
 import WebKit
@@ -328,7 +329,6 @@ final class Userscripts: ObservableObject {
             let inPage = offer.script.inPage
             // On Chromium a script in the page's world talks through its
             // bridge, which only a new document has: a reload runs it.
-            if inPage, target.builtPage is ChromiumPage { target.reloadForChange(.userscript); return }
             _ = try? await BoostJavaScript.evaluate(source(offer.script, id: offer.script.id, inPage: inPage, signIn: AddonProfiles.of(target)), on: target.page, world: pageWorld(offer.script.id, inPage: inPage))
         }
     }
@@ -604,8 +604,7 @@ final class Userscripts: ObservableObject {
 
     /// A tab told again what its scripts are, on either engine.
     func arm(_ tab: Tab) {
-        if let chromium = tab.builtPage as? ChromiumPage { chromium.refreshFeatureScripts() }
-        else if let web = tab.webKitOnly("WebKit userscript runtime", build: false) {
+        if let web = tab.webKitOnly("WebKit userscript runtime", build: false) {
             attach(to: web.configuration.userContentController, tab: tab, host: PageScripts.host(of: tab.address))
         }
     }
@@ -677,8 +676,7 @@ final class Userscripts: ObservableObject {
     func refreshTabs(reloading id: String? = nil, profile: String? = nil) {
         for tab in allTabs {
             if let profile, AddonProfiles.key(AddonProfiles.of(tab)) != profile { continue }
-            if let chromium = tab.builtPage as? ChromiumPage { chromium.refreshFeatureScripts() }
-            else if let web = tab.webKitOnly("WebKit userscript runtime", build: false) {
+            if let web = tab.webKitOnly("WebKit userscript runtime", build: false) {
                 attach(to: web.configuration.userContentController, tab: tab, host: PageScripts.host(of: tab.address), document: false)
             } else { continue }
             if let id, let script = scripts[id], tab.address.map(script.matches) == true, !tab.shy, !tab.isDev { tab.reloadForChange(.userscript) }
@@ -792,8 +790,7 @@ final class Userscripts: ObservableObject {
             guard let url = (args["url"] as? String).flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
                 throw Userscript.Invalid("GM_download takes web addresses only.")
             }
-            if let chromium = tab.builtPage as? ChromiumPage { chromium.startDownload(url) }
-            else if let web = tab.webKitOnly("WebKit userscript runtime", build: false) {
+            if let web = tab.webKitOnly("WebKit userscript runtime", build: false) {
                 web.startDownload(using: URLRequest(url: url)) { [weak browser] download in browser?.keep(download) }
             }
             return true
@@ -855,7 +852,6 @@ final class Userscripts: ObservableObject {
         let anonymous = args["anonymous"] as? Bool == true
         let page = frame.host()
         let signs = { (target: URL) in !anonymous && Self.signs(target.host() ?? "", script: script, page: page, inPage: inPage) }
-        if !anonymous, !inPage, tab.engineKind == .chromium { await (try? ChromiumDRMCookies.of(tab))?.current(for: url) }
         let cookies: [HTTPCookie] = anonymous || inPage ? [] : await withCheckedContinuation { done in
             tab.store.httpCookieStore.getAllCookies { done.resume(returning: $0) }
         }

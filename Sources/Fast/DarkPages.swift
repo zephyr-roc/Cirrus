@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SQLite3
@@ -294,7 +295,6 @@ enum DarkPages {
     /// Dark Reader on for this tab's engine: WebKit's extensions, or the
     /// extensions of the tab's own Chromium profile (ChromiumPage+Dark).
     @MainActor static func extensionOn(for tab: Tab) -> Bool {
-        if let chromium = tab.builtPage as? ChromiumPage { return chromium.darkReaderOn }
         return extensionOn
     }
 

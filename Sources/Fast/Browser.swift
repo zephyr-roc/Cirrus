@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import SwiftUI
 import WebKit
 import Combine
@@ -125,9 +126,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     var unreadRows: Set<UUID> = []
     /// Observed, unlike the plain values beside it: the capsule draws
     /// whether a tab of another space is playing from it (SpaceFoot).
-    var parked: [UUID: Parked] = [:] {
-        didSet { ChromiumTabGroups.shared.changed() }
-    }
+    var parked: [UUID: Parked] = [:]
     /// Whether this window's rows are laid out with the pins shared, one
     /// row every space signed in where the others are shows
     /// (SharedPins.swift): what Settings said at launch, then each turn.
@@ -157,7 +156,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
     private(set) var tabs: [Tab] = [] {
         willSet { relay.send(\.tabs, newValue) }
         didSet {
-            ChromiumTabGroups.shared.changed()
             refreshBackSources()
             // An empty column asks for a page again. A kept tab arriving
             // later through sync must not inherit the old dismissal.
@@ -186,7 +184,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
         willSet { relay.send(\.activeID, newValue) }
         didSet {
             guard oldValue != activeID else { return }
-            ChromiumTabGroups.shared.changed()
             tab(id: oldValue)?.built?.updateVideoOpening()
             if fieldPutAway { fieldPutAway = false }
             if stagePair == nil, (oldValue == nil) != (activeID == nil) { columnAfresh(preservingScroll: true) }
@@ -1936,11 +1933,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
             return name == site || name.hasSuffix("." + site) || site.hasSuffix("." + name)
         }
         await store.removeData(ofTypes: types, for: mine)
-        // WebKit's is gone: Chromium's, if it couldn't go now, goes before
-        // that sign-in's next Chromium page, and nothing comes back from it.
-        if !(await ChromiumSiteData.forget(site: site, store: store, page: tab.builtPage as? ChromiumPage, address: tab.address)) {
-            ChromiumClearingDebt.owe(site, store: store)
-        }
         // A certificate it was excused for asks again.
         CertificateExceptions.forget(site: site, in: store)
         // Its service workers went with it, and their push subscriptions.
@@ -1952,9 +1944,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
     func clearSites(on corner: Toaster? = nil) {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         Task { @MainActor [weak self] in
-            for store in ChromiumSiteData.stores { await store.removeData(ofTypes: types, modifiedSince: .distantPast) }
-            let whole = await ChromiumSiteData.clear([.cookies, .cache]) { ChromiumClearingDebt.owe(ChromiumClearingDebt.everything, store: $0) }
-            EngineStorageCarry.forgetAll(stores: ChromiumSiteData.stores)
+            for store in Self.webStores { await store.removeData(ofTypes: types, modifiedSince: .distantPast) }
+            let whole = true
             self?.announce(whole ? "Signed out everywhere" : "Some sites could not be signed out", mark: "cookie",
                            feedback: whole ? .success : nil, on: corner)
         }
@@ -1968,8 +1959,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
             WKWebsiteDataTypeOfflineWebApplicationCache,
         ]
         Task { @MainActor [weak self] in
-            for store in ChromiumSiteData.stores { await store.removeData(ofTypes: types, modifiedSince: .distantPast) }
-            let whole = await ChromiumSiteData.clear([.cache])
+            for store in Self.webStores { await store.removeData(ofTypes: types, modifiedSince: .distantPast) }
+            let whole = true
             self?.announce(whole ? "Cache cleared" : "Some of the cache could not be cleared", mark: "broom",
                            feedback: whole ? .success : nil, on: corner)
         }
@@ -1985,7 +1976,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
         Bookmarks.forgetBrought()
         // Chromium keeps its own record for visited links, and what was typed.
         Task { @MainActor [weak self] in
-            let whole = await ChromiumSiteData.clear([.history, .downloads, .forms])
+            let whole = true
             self?.announce(whole ? "History cleared" : "Some history could not be cleared", mark: "clock.arrow.circlepath",
                            feedback: whole ? .success : nil, on: corner)
         }
@@ -3076,83 +3067,32 @@ final class Browser: NSObject, ObservableObject, Relaying {
             self?.returnFloatingTab()
         }
         floater.onSkip = { [weak self] seconds, done in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    if seconds.isFinite, seconds != 0, native.state.canSeek {
-                        _ = await native.perform(seconds > 0 ? "seekForward" : "seekBackward", values: ["seconds": .number(abs(seconds))])
-                    }
-                    guard self?.picturing?.native === native else { return }
-                    done()
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return }
             Isolate.run("skip", seconds, on: tab.page) { _ in done() }
         }
         floater.onSeek = { [weak self] through, rough, done in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    if through.isFinite, (0...1).contains(through), native.state.canSeek, let duration = native.state.duration {
-                        _ = await native.perform("seek", values: ["seconds": .number(through * duration)])
-                    }
-                    guard self?.picturing?.native === native else { return }
-                    done()
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return done() }
             Isolate.run(rough ? "scrub" : "seek", through, on: tab.page) { _ in done() }
         }
         floater.onRetry = { [weak self] done in
-            if self?.picturing?.native != nil { return done() }
             guard let tab = self?.floatedTab else { return done() }
             Isolate.run("retry", on: tab.page) { _ in done() }
         }
         floater.onWords = { [weak self] answer in
-            if self?.picturing?.native != nil { return answer("") }
             guard let tab = self?.floatedTab else { return }
             Isolate.run("words", on: tab.page) { found in
                 answer(found as? String ?? "")
             }
         }
         floater.onChapters = { [weak self] answer in
-            if self?.picturing?.native != nil { return answer([]) }
             guard let tab = self?.floatedTab else { return answer([]) }
             Isolate.run("chapters", on: tab.page) { found in answer(Floater.Chapter.list(found)) }
         }
         floater.onRate = { [weak self] speed, answer in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    guard speed.isFinite, (0.25...8).contains(speed), native.state.canRate,
-                          let observed = await native.perform("rate", values: ["rate": .number(speed)]),
-                          abs(observed.rate - speed) < 0.001 else {
-                        if self?.picturing?.native === native { answer(nil) }; return
-                    }
-                    guard self?.picturing?.native === native else { return }
-                    answer(observed.rate)
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return answer(nil) }
             Isolate.run("rate", speed, on: tab.page) { found in answer((found as? NSNumber)?.doubleValue) }
         }
         floater.onSubtitles = { [weak self] choice, answer in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    guard [-2, -1, 0].contains(choice), let initial = await native.refresh(), initial.captionsAvailable else {
-                        if self?.picturing?.native === native { answer(nil) }; return
-                    }
-                    let observed: ChromiumVideoPiPState?
-                    if choice == -2 { observed = initial }
-                    else { observed = await native.perform("captions", values: ["enabled": .bool(choice == 0)]) }
-                    guard let observed, choice == -2 || observed.captionsEnabled == (choice == 0) else {
-                        if self?.picturing?.native === native { answer(nil) }; return
-                    }
-                    guard self?.picturing?.native === native else { return }
-                    answer(Floater.Subtitles([observed.captionsEnabled ? 0 : -1, ["Track 1"]] as [Any]))
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return answer(nil) }
             let own = {
                 Isolate.run("subtitles", Double(choice), on: tab.page) { found in answer(Floater.Subtitles(found)) }
@@ -3169,50 +3109,22 @@ final class Browser: NSObject, ObservableObject, Relaying {
             }
         }
         floater.onProgress = { [weak self] answer in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    let observed = await native.refresh()
-                    guard self?.picturing?.native === native else { return }
-                    answer(observed?.playhead)
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return answer(nil) }
             // Always an answer, nothing included, so the window never
             // waits on a question nobody will reply to.
             Isolate.run("where", on: tab.page) { found in answer(Floater.Playhead(found)) }
         }
         floater.onPlayPause = { [weak self] answer in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    let observed = await native.perform(native.state.paused ? "play" : "pause")
-                    guard self?.picturing?.native === native else { return }
-                    answer(!(observed ?? native.state).paused)
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return }
             Isolate.run("toggle", on: tab.page) { playing in
                 answer((playing as? Bool) ?? true)
             }
         }
         floater.onSound = { [weak self] in
-            if let native = self?.picturing?.native { return native.state.muted }
             guard let tab = self?.floatedTab else { return nil }
             return tab.muted
         }
         floater.onMute = { [weak self] done in
-            if let native = self?.picturing?.native {
-                Task { @MainActor [weak self] in
-                    let wanted = !native.state.muted
-                    guard let observed = await native.perform("mute", values: ["enabled": .bool(wanted)]), observed.muted == wanted else {
-                        if self?.picturing?.native === native { done(nil) }; return
-                    }
-                    guard self?.picturing?.native === native else { return }
-                    done(observed.muted)
-                }
-                return
-            }
             guard let tab = self?.floatedTab else { return done(nil) }
             // This control belongs to the floated video. Clear an older tab
             // mute if present, then change only that video's media element.
@@ -3226,16 +3138,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
         floater.onMinimize = { [weak self] in self?.minimizeFloat() }
         floater.onDismiss = { [weak self] in
             guard let self else { return }
-            if let native = picturing?.native {
-                Task { @MainActor [weak self] in
-                    // The control already hid the panel. Always retire its
-                    // owned native session, even if pause cannot be confirmed.
-                    _ = await native.perform("pause")
-                    guard let self, self.picturing?.native === native else { return }
-                    self.land()
-                }
-                return
-            }
             guard self.floater.kind == .video, let tab = self.floatedTab else { return self.land() }
             let id = tab.id
             // Closing PiP pauses the exact video still floated, including one
@@ -3514,11 +3416,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
         followStore()
         // "Allow in private tabs" on Chromium: Chrome's own per-extension
         // switch follows it in every profile (ChromiumExtensions.list).
-        prefs.changes(\.extensionsInPrivate)
-            .dropFirst()
-            .removeDuplicates()
-            .sink { _ in ChromiumExtensions.privateTabsChanged() }
-            .store(in: &bag)
         prefs.changes(\.shielded)
             .dropFirst()
             .sink { [weak self] on in
@@ -3975,12 +3872,8 @@ final class Browser: NSObject, ObservableObject, Relaying {
     @discardableResult
     func leavePageFullScreen(then: @escaping () -> Void) -> Bool {
         guard let tab = active, tab.immersed else { return false }
-        if let page = tab.builtPage as? ChromiumPage {
-            page.exitPageFullscreen()
-        } else {
             guard let web = tab.built else { return false }
             web.closeAllMediaPresentations(completionHandler: {})
-        }
         let id = UUID()
         leavingFull = id
         // Looked at every 50 ms, for 3 s at most: WebKit that never says it
@@ -4191,7 +4084,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
         guard !Headless.hidden, !Thrift.on else { return dropSpare() }
         // A spare's window and agents go through the helper ahead of a page
         // still on its way to its first document: 100 ms of a cold start's 570.
-        if (active?.builtPage as? ChromiumPage)?.reachingFirstDocument == true { return keepSpare(in: 0.5) }
         let store = Spaces.store(for: spaceID)
         if let spare, spare.store === store {
             OpenTrace.time("spare.build") { spare.warm() }
@@ -4214,9 +4106,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     /// Read-only state for the isolated native regression probe.
     var spareForBench: [String: Any] {
-        let page = spare?.builtPage as? ChromiumPage
-        return ["id": spare?.id.uuidString ?? "", "remote": page?.remoteID ?? "",
-                "ready": page?.isWarmSpare == true]
+        return ["id": spare?.id.uuidString ?? ""]
     }
 
     /// The spare and its process let go: the window closed, or power saved.
@@ -4336,7 +4226,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
             focus(tab)
             return
         }
-        (tab.builtPage as? ChromiumPage)?.willShow()
         settleNow()
         // Its page on screen now, from its last frame, before anything of
         // the switch is written for SwiftUI (PageStills).
@@ -4356,18 +4245,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
             return
         }
         // The same for a Chromium page: the redraw waits until the helper has it in front.
-        if Narrow.deferSwitch, !LinkGap.cut("chromium.defer"), let page = tab.builtPage as? ChromiumPage,
-           let stage = early ? page.superview as? StageView : StageView.earlyChromium(from: active, to: tab,
-               single: stagePair == nil && !splitBook.frozen && stages.compactMap { $0 }.count == 1 && pair(of: tab.id) == nil) {
-            let attempt = holdSwitch(to: tab.id, on: stage)
-            let finish = { [weak self, weak tab] in
-                guard let self, let tab, self.hold.holds(tab.id, attempt: attempt) else { return }
-                self.finishSelect(tab)
-            }
-            page.afterShown { DispatchQueue.main.async { finish() } }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { finish() }
-            return
-        }
         finishSelect(tab)
     }
 
@@ -5096,7 +4973,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     func pauseMedia(_ group: [Tab]) {
         // Either engine: Chromium's frames pause through YabCore.
         func pause(_ tab: Tab) {
-            if let page = tab.builtPage as? ChromiumPage { page.mediaAction("pause") } else { tab.webKitOnly("Pause all media")?.pauseAllMediaPlayback(completionHandler: {}) }
+            do { tab.webKitOnly("Pause all media")?.pauseAllMediaPlayback(completionHandler: {}) }
         }
         guard group.count > 1 else {
             if let tab = group.first { pause(tab) }
@@ -5919,7 +5796,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// browser's, or a small window's (LinkWindow).
     static func printSheet(_ tab: Tab, in window: NSWindow) {
         guard !tab.isBlank else { return }
-        if let page = tab.page as? ChromiumPage { page.printSheet(in: window); return }
         guard let web = tab.webKitOnly("System print sheet") else { return }
         // Paper stays white: a darkened page is put back as the site sent
         // it for the sheet, and darkened again after (DarkPages).
@@ -6138,7 +6014,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// The page's own full screen, either engine's: WebKit's window, or
     /// the one Yab lends a Chromium page (`ChromiumFullscreen`).
     private static func pageFullscreen(_ page: any PageHandle) -> Bool {
-        if let native = page as? ChromiumPage { return native.media.fullscreen }
         return page.webKit.map { $0.fullscreenState != .notInFullscreen } ?? false
     }
 
@@ -6356,7 +6231,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             return
         }
         minimizeHold.forget()
-        if own, Store.testing, !(active?.builtPage is ChromiumPage) { lift(active, quietly: false) } else { pictureOut(active) }
+        if own, Store.testing { lift(active, quietly: false) } else { pictureOut(active) }
     }
 
     /// ⇧⌘P on the tab in front: its video alone out of the page, WebKit's
@@ -6367,34 +6242,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// `quietly`: Yab left, by the same rules as a lift on its own; the
     /// video alone too, since the page may still be seen around it.
     private func pictureOut(_ tab: Tab?, quietly: Bool = false, tabLeft: Bool = false, departure: FullscreenPiPDeparture.Context? = nil) {
-        if let tab, let native = tab.builtPage as? ChromiumPage {
-            guard !tab.gone, !tab.asleep, native.nativeVideoPiPKnown, tab.delegate === self,
-                  everyTab.contains(where: { $0 === tab }) else { return }
-            // Out already: leaving its tab, its space or Yab leaves it out, as
-            // under WebKit (`lift`). Only ⇧⌘P and the field's action ask it back.
-            if let picture = native.videoPiP {
-                if !quietly { picture.close() }
-                return
-            }
-            if quietly {
-                guard native.media.permitsAutomaticPiP,
-                      tabLeft || !automaticPiPFullscreen(native), AutomaticPiPSites.shared.allows(tab.address),
-                      Players.follows(tab), !tabs.contains(where: \.pictureInPicture),
-                      !floater.showing || floater.homing else { return }
-            }
-            // This is Yab's eligible, preference-enabled PiP action, like
-            // Isolate.run on WebKit. Chromium also needs activation for
-            // requestPictureInPicture after the original play click expires.
-            guard let request = beginVideoRequest(for: tab, quietly: quietly) else { return }
-            native.evaluate(.function("return await window.__yabFloat?.pip(automatic, true)", arguments: ["automatic": quietly ? Players.automaticPolicy(tab.address) : 0]),
-                            in: .named("float"), frame: nil, gesture: true) { [weak self, weak tab] result in
-                guard let self, let tab, self.videoRequests[tab.id] === request else { return }
-                let succeeded = (try? result.get()) as? String == "pip"
-                if request.cancelled, self.floating == tab.id { self.land() }
-                self.videoRequestAnswered(request, for: tab, succeeded: succeeded)
-            }
-            return
-        }
         guard let tab, !tab.gone, !tab.isBlank, !tab.asleep, let web = tab.webKitOnly("WebKit native page lifecycle", build: false),
               tab.delegate === self, everyTab.contains(where: { $0 === tab }) else { return }
         if quietly {
@@ -6410,7 +6257,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             // returns before starting this new presentation, using their own
             // completion callbacks rather than a timer or another request.
             let previous = floatedTab?.built
-            land(preserving: departure, mediaAlreadyClosing: picture.native == nil)
+            land(preserving: departure, mediaAlreadyClosing: true)
             let epoch = landings, navigation = tab.askedAt
             var remaining = previous != nil && previous !== web ? 2 : 1
             let returned = { [weak self, weak tab, weak web] in
@@ -6527,7 +6374,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             self.land(mediaAlreadyClosing: true)
         }
         if let departure { fullscreenDeparture.installed(departure) }
-        floater.pageWords = picture.native == nil
+        floater.pageWords = true
         floater.lift(picture.view, shape: picture.shape, whole: true)
         player.restage()
         return true
@@ -6588,7 +6435,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
         // Leaving a tab is a departure even when its browser window remains
         // in a native fullscreen Space. App/Space departures keep their
         // separate visibility policy in pictureOut.
-        if tab?.builtPage is ChromiumPage { pictureOut(tab, quietly: quietly, tabLeft: tabLeft, departure: departure); return }
         traceFloat("lift.request", tab: tab, quietly: quietly)
         // A tab just put down with ⌘W has no page to lift a video out of, and
         // asking it would only build an empty view to ask.
@@ -6769,7 +6615,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// Back into its tab.
     func returnFloatingTab() {
         traceFloat("return.begin")
-        if let native = picturing?.native { native.close(returning: true); return }
         // The source tab may be in the background. Put the page back before
         // selecting it, then focus this browser's window, not whichever
         // NSApp window happens to precede it (often the floating panel).
@@ -6816,15 +6661,6 @@ final class Browser: NSObject, ObservableObject, Relaying {
         }
         let picture = picturing
         picturing = nil
-        if let native = picture?.native {
-            // The original source may now belong to another browser. Its
-            // exact session still retires, without requiring a local row.
-            floating = nil
-            native.tab?.floating = false
-            native.close()
-            player.restage()
-            return
-        }
         guard let tab = floatedTab else { return }
         // The video kept playing while its page was out. Its pre-lift still
         // is an old frame, including a capture still on its way back.
@@ -7033,7 +6869,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
             // a box it marked webauthn (Chromium tabs, CEF 0127): listed
             // whatever Yab's passwords are set to, as a Chromium browser lists them
             // beside its passwords (ChromiumWebAuthn+Conditional.swift).
-            let passkeys = ChromiumWebAuthn.offer(for: tab) != nil
+        let passkeys = false
             let passwords = prefs.fillsPasswords && (prefs.usesYabPasswords || managing)
             guard passwords || passkeys, offersAutofill(tab), pickedInto != tab.id,
                   let host = curtain.host(of: tab.fieldAddress)
@@ -10642,4 +10478,12 @@ extension Browser: PageEvents {
         }
     }
 
+}
+
+extension Browser {
+    static var webStores: [WKWebsiteDataStore] {
+        var seen = Set<ObjectIdentifier>()
+        return ([Store.websites] + Spaces.read().filter(\.ownSignIns).map { Spaces.store(for: $0.id) })
+            .filter { seen.insert(ObjectIdentifier($0)).inserted }
+    }
 }

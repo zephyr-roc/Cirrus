@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SecurityInterface
 import SwiftUI
@@ -62,7 +63,6 @@ struct SiteControlsView: View {
     @ObservedObject var state = SiteControlsState.shared
     @ObservedObject private var shield = Shield.shared
     /// A Chromium tab's own extensions (ChromiumColumn).
-    @ObservedObject private var column = ChromiumColumn.shared
     @ObservedObject private var automaticPiP = AutomaticPiPSites.shared
     /// Bumped when something here is forgotten, so the rows are read again.
     @State private var forgets = 0
@@ -184,19 +184,15 @@ struct SiteControlsView: View {
         // ads and trackers" instead.
         let blocking = shield.blocker(persistent: tab.store.isPersistent)
         // The pinned in their own order (a sort isn't stable, and shuffled them).
-        let chromium = tab.engineKind == .chromium
-        let all = chromium ? column.buttons(for: tab, all: true) : extensions.buttons.filter { $0.id != blocking }
+        let all = extensions.buttons.filter { $0.id != blocking }
         let buttons = all.filter(\.pinned) + all.filter { !$0.pinned }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Extensions").sidebarFont(size: 12, weight: .semibold).foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
-                if chromium ? !all.isEmpty : !extensions.installed.isEmpty {
+                if !extensions.installed.isEmpty {
                     Button("Manage") {
-                        if chromium {
-                            ExtensionPanel.shared.close()
-                            (tab.delegate as? Browser)?.openSettings(.extensions)
-                        } else { ExtensionMenu.manage(extensions) }
+                        ExtensionMenu.manage(extensions)
                     }
                         .buttonStyle(.plain)
                         .sidebarFont(size: 12)
@@ -209,7 +205,7 @@ struct SiteControlsView: View {
             .padding(.bottom, 6)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
                 ForEach(buttons) { button in
-                    ExtensionTile(button: button, extensions: extensions, native: chromium ? tab : nil)
+                    ExtensionTile(button: button, extensions: extensions, native: nil)
                 }
                 Tile(symbol: "plus", tip: "Chrome Web Store") {
                     ExtensionPanel.shared.close()
@@ -761,9 +757,7 @@ private struct ExtensionTile: View {
 
     var body: some View {
         Button {
-            if let native {
-                ChromiumColumn.shared.press(button.id, tab: native, list: ExtensionPanel.shared.handOver())
-            } else { ExtensionPanel.shared.press(button.id) }
+            ExtensionPanel.shared.press(button.id)
         } label: {
             ExtensionIcon(button: button, size: 18)
                 .frame(width: 22, height: 22)
@@ -787,12 +781,10 @@ private struct ExtensionTile: View {
         .onHover {
             hovering = $0
             // Its menu's own rows, read before a right click asks for them.
-            if $0, let native { ChromiumActionMenu.shared.refresh(button.id, tab: native) }
         }
         .keyTip(button.label, keys: button.keys)
         .steadyMenu(actions: true) {
-            if let native { ChromiumPinActions(id: button.id, name: button.name, tab: native) }
-            else { ExtensionActions(id: button.id, name: button.name, extensions: extensions) }
+            ExtensionActions(id: button.id, name: button.name, extensions: extensions)
         }
         // A pinned one dragged onto another pinned one takes its place, in
         // the plate and the extensions menu too, as a Chromium browser's toolbar lets
@@ -840,7 +832,6 @@ struct SiteFacts {
     var secure: Bool { url?.scheme?.lowercased() == "https" || Dialogs.isLoopback(host) }
     var trust: SecTrust? {
         guard url?.scheme?.lowercased() == "https" else { return nil }
-        if let chromium = tab.builtPage as? ChromiumPage { return chromium.serverTrust }
         return tab.webKitOnly("Native certificate trust", build: false)?.serverTrust
     }
 
@@ -975,7 +966,6 @@ struct SiteControlsDoor: View {
     @ObservedObject private var state = SiteControlsState.shared
     /// The window's sign-in's extensions (ExtensionSignIns).
     @ObservedObject private var here = ExtensionsHere.shared
-    @ObservedObject private var nativePopup = ChromiumPopupHost.shared
     private var extensions: Extensions { Extensions.of(browser, page: tab) }
     @Environment(\.tone) private var tone
     @State private var hovering = false
@@ -986,7 +976,6 @@ struct SiteControlsDoor: View {
         // in the panel hangs from it in the panel's place.
         let hung: Bool = {
             guard #available(macOS 15.4, *) else { return false }
-            if let tab, tab.engineKind == .chromium { return nativePopup.shownFromDoor(for: tab) }
             return ExtensionPopup.shared.hangs(from: box.view)
         }()
         let open = (state.openFor != nil && state.openFor == tab?.id && extensions.menuOpen) || hung
@@ -1014,7 +1003,6 @@ struct SiteControlsDoor: View {
         }
         .background(PanelAnchor(box: box))
         .background {
-            if let tab, tab.engineKind == .chromium { ChromiumPopupAnchor(id: ChromiumPopupAnchor.sliders, tab: tab) }
         }
     }
 }
@@ -1057,8 +1045,6 @@ struct SidePlate: View {
     @ObservedObject private var here = ExtensionsHere.shared
     private var extensions: Extensions { space.map { Extensions.of(space: $0) } ?? Extensions.of(browser) }
     /// A Chromium tab's own extensions (ChromiumColumn).
-    @ObservedObject private var column = ChromiumColumn.shared
-    @ObservedObject private var nativePopup = ChromiumPopupHost.shared
     @ObservedObject private var shield = Shield.shared
     /// The pointer is somewhere in the column.
     let near: Bool
@@ -1113,9 +1099,7 @@ struct SidePlate: View {
         // Measuring a parked space must not start its extensions.
         let signIn = Extensions.signIn(of: space ?? browser.spaceID)
         let ids: [String]
-        if tab.engineKind == .chromium {
-            ids = ChromiumColumn.shared.pinnedIDs(for: tab)
-        } else if let loaded = Extensions.all.first(where: { $0.signIn == signIn }) {
+        if let loaded = Extensions.all.first(where: { $0.signIn == signIn }) {
             ids = loaded.buttons.filter(\.pinned).map(\.id)
         } else {
             ids = (Extensions.unread(signIn) ?? []).filter { $0.enabled && $0.pinned == true }.map(\.id)
@@ -1130,7 +1114,7 @@ struct SidePlate: View {
     var body: some View {
         let facts = SiteFacts(tab: tab)
         let site = facts.site
-        let pinned = tab.engineKind == .chromium ? column.buttons(for: tab) : extensions.buttons.filter(\.pinned)
+        let pinned = extensions.buttons.filter(\.pinned)
         let layout = SideExtensionLayout(width: width, count: pinned.count, door: Self.door, margin: SideBar.margin,
                                          columns: SideBar.pinColumns(pinned.count, width: width), gap: SideBar.pinGap)
         // A pin's popup up keeps the plate as it is under the pointer: the
@@ -1138,11 +1122,9 @@ struct SidePlate: View {
         // popup took the pin away, and the popup with it, before a password
         // could be typed. An unpinned one's hangs from the sliders, which
         // went the same way.
-        let nativePopupID = nativePopup.shownExtension(for: tab)
-        let popupID = tab.engineKind == .chromium ? nativePopupID : ExtensionPopup.shared.extensionID
-        let fromDoor = tab.engineKind == .chromium ? nativePopup.shownFromDoor(for: tab) : ExtensionPopup.shared.fromDoor
+        let popupID = ExtensionPopup.shared.extensionID
+        let fromDoor = ExtensionPopup.shared.fromDoor
         let popped: Bool = {
-            if tab.engineKind == .chromium { return nativePopupID != nil }
             guard ExtensionPopup.shared.isShown else { return false }
             if fromDoor { return true }
             guard let id = ExtensionPopup.shared.extensionID else { return false }
@@ -1200,7 +1182,7 @@ struct SidePlate: View {
                     }
                     ForEach(shownPins) { button in
                         PlatePin(button: button, lit: popped && !fromDoor && popupID == button.id,
-                                 native: tab.engineKind == .chromium ? tab : nil) {
+                                 native: nil) {
                             press(button.id)
                         }
                         .transition(.opacity)
@@ -1252,7 +1234,7 @@ struct SidePlate: View {
                           spacing: layout.gap) {
                     ForEach(pinned) { button in
                         PlatePin(button: button, lit: popped && !fromDoor && popupID == button.id,
-                                 width: layout.cell, plated: true, native: tab.engineKind == .chromium ? tab : nil) {
+                                 width: layout.cell, plated: true, native: nil) {
                             press(button.id)
                         }
                         .modifier(PinnedOrder(button: button, extensions: extensions))
@@ -1265,7 +1247,7 @@ struct SidePlate: View {
     }
 
     private func press(_ id: String) {
-        if tab.engineKind == .chromium { column.press(id, tab: tab) } else { extensions.press(id) }
+        extensions.press(id)
     }
 
     /// The site, ⌘L when pressed. A copy leaves it where it is: the tick
@@ -1518,17 +1500,14 @@ struct PlatePin: View {
         .onHover {
             hovering = $0
             // Its menu's own rows, read before a right click asks for them.
-            if $0, let native { ChromiumActionMenu.shared.refresh(button.id, tab: native) }
         }
         .keyTip(button.label, keys: button.keys)
         // Right-clicked, what its tile in the panel offers (ExtensionActions).
         .steadyMenu(actions: true) {
-            if let native { ChromiumPinActions(id: button.id, name: button.name, tab: native) }
-            else { ExtensionActions(id: button.id, name: button.name, extensions: Extensions.here) }
+            ExtensionActions(id: button.id, name: button.name, extensions: Extensions.here)
         }
         .background {
-            if let native { ChromiumPopupAnchor(id: button.id, tab: native) }
-            else { ExtensionAnchor(id: button.id) }
+            ExtensionAnchor(id: button.id)
         }
     }
 }

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import OSLog
 
@@ -169,7 +170,7 @@ enum CrashExitLogs {
     static func evidence(at: Date, process: String, pid: Int32, message: String,
                          run: CrashSessionLedger.Run) -> Evidence? {
         let system = ["kernel", "launchd", "runningboardd", "watchdogd", "ReportCrash", "memorypressure"]
-        let own = run.processIDs.contains(pid) && (process.lowercased() == "yab" || process.hasPrefix("YabCore"))
+        let own = run.processIDs.contains(pid) && process.lowercased() == "cirrus"
         let lower = message.lowercased()
         let namedPID = run.processIDs.first { value in
             message.range(of: "(?i)(?:\\b(?:pid|process(?: id)?)\\s*[:=/ ]\\s*\(value)\\b|\\[\(value)\\]|:\(value)\\])", options: .regularExpression) != nil
@@ -202,7 +203,7 @@ enum CrashExitLogs {
         let namespace = capture(in: lower, pattern: #"\bnamespace\s*[:= ]\s*(signal|jetsam|runningboard|watchdog|resource|dyld|codesigning)\b"#)?.uppercased()
         let codeText = termination ? capture(in: lower, pattern: #"\bcode\s*[:= ]\s*(0x[0-9a-f]+|[0-9]+)\b"#) : nil
         let code = codeText.flatMap { $0.hasPrefix("0x") ? UInt64($0.dropFirst(2), radix: 16) : UInt64($0) }
-        return Evidence(at: at, source: own ? (process.lowercased() == "yab" ? "yab" : "YabCore") : process,
+        return Evidence(at: at, source: own ? "Cirrus" : process,
                         kind: kind, signal: signal, status: status, correlatedPID: namedPID ?? (own ? pid : nil),
                         reason: reason, namespace: namespace, code: code,
                         domain: termination ? number(in: lower, pattern: #"\bdomain\s*[:= ]\s*(\d+)\b"#) : nil)
@@ -356,7 +357,7 @@ enum CrashSessions {
         guard timer != nil else { return }
         let state = FeedbackDiagnostics.State.now()
         let at = Date(), uptime = max(0, ProcessInfo.processInfo.systemUptime - began)
-        let ids = Set([getpid()] + [ChromiumProcess.shared.processID].compactMap { $0 } + ChromiumProcess.shared.livePages.compactMap(\.contentProcess))
+        let ids = Set([getpid()])
         let extensions = state.extensions.compactMap { row -> CrashSessionLedger.Extension? in
             guard let id = row["id"] as? String, let version = row["version"] as? String, let enabled = row["enabled"] as? Bool else { return nil }
             return .init(id: id, version: version, enabled: enabled)

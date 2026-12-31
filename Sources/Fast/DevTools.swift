@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import WebKit
@@ -497,13 +498,6 @@ extension Browser {
         guard let tab = toolsFront else { return }
         // Restored tabs may not have built their page yet. Resolve its actual
         // engine (including factory fallback) before selecting an inspector.
-        if tab.page.engine == .chromium {
-            devPane = ChromiumDevPanes.normal(pane)
-            listen(tab)
-            showChromiumDev(tab, pane: devPane)
-            if !devOpen, !devComing { comeBack(tab); moveDev(open: true, side: prefs.devSide) }
-            return
-        }
         devPane = pane
         if pane == .console { consolePanel.focusPrompt = true }
         if pane == .errors { issueFilter = .errors }
@@ -636,7 +630,6 @@ extension Browser {
         // the tab in front, and a tab left in device mode would stay a phone.
         // A tab whose own card is put away (devKept) keeps all of it.
         for tab in everyTab where tab.devKept == nil {
-            tab.chromiumDev?.close()
             // Device mode is kept to come back with the card (DevMemory).
             if tab.device != nil { tab.setDevice(nil, remember: false) }
             if tab.recorder.recording { tab.recorder.stop() }
@@ -657,11 +650,6 @@ extension Browser {
 
     /// A pane picked in the head.
     func pickDevPane(_ pane: DevPane) {
-        if let tab = chromiumDevFront {
-            devPane = ChromiumDevPanes.normal(pane)
-            showChromiumDev(tab, pane: devPane)
-            return
-        }
         if case .panel = pane {} else { panelWanted = nil }
         if pane != .elements, pane != .webkit(.elements) { stopPickingOutsideElements() }
         devPane = pane
@@ -688,7 +676,6 @@ extension Browser {
     /// WebKit's inspector for the tab in front, docked in the card, on the
     /// pane asked for; `then` once its page can be spoken to.
     func showWebPane(then: ((Tab, NSObject) -> Void)? = nil) {
-        if let tab = chromiumDevFront { showChromiumDev(tab, pane: devPane, focus: false); return }
         guard let tab = toolsFront else { return }
         if devDetached { devFloating.prepare() }
         guard devDetached || inspectorDock.window != nil else {
@@ -886,7 +873,7 @@ extension Browser {
         if !devOpen { devOpen = true }
         // Undocked, back in their own window (parkDevTools put it away).
         // Never for Chrome's frontend, which has no window of its own.
-        if DevMemory.detached, !devDetached, !tab.usesChromiumDev {
+        if DevMemory.detached, !devDetached {
             devDetached = true
             devFloating.prepare()
         }
@@ -983,10 +970,6 @@ extension Browser {
     }
 
     func stopPickingElement() {
-        if let frontend = chromiumDevFront?.chromiumDev {
-            if frontend.picking { frontend.action("elements.toggle-element-search") }
-            return
-        }
         DevPicker.stop()
         devPicking = false
         workbench?.picking = false

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import AVFoundation
 import Combine
@@ -466,7 +467,6 @@ extension Browser {
     /// question up, to answer there.
     func leaveCall(_ tab: Tab) {
         guard let web = tab.builtPage else { return close(tab) }
-        if let page = web as? ChromiumPage, page.routeNativeMediaAction("hangUp") { return }
         CallStage.run("leave", on: web) { [weak self] pressed in
             guard let self else { return }
             if pressed as? String == "asked" {
