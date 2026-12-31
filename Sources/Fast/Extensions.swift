@@ -1796,7 +1796,7 @@ final class Extensions: NSObject, ObservableObject {
             return
         }
         let id: String
-        do { id = try WebExtensionFolder.unpackedID(source) }
+        do { try SafariExtensionCatalog.validate(source); id = try WebExtensionFolder.unpackedID(source) }
         catch { browser?.announce("Can’t read the extension manifest", mark: "exclamationmark.triangle"); return }
         guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { return }
         guard !installed.contains(where: { $0.id == id }) else {
@@ -1821,19 +1821,7 @@ final class Extensions: NSObject, ObservableObject {
     /// extensions that depend on companion content blockers (wBlock's), are
     /// left out: only Safari can ask a content blocker for its rules.
     nonisolated static func safariWebExtensions(in bundle: URL) -> [URL] {
-        let appexes = bundle.pathExtension == "appex" ? [bundle]
-            : ((try? FileManager.default.contentsOfDirectory(at: bundle.appendingPathComponent("Contents/PlugIns"),
-                                                              includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.pathExtension == "appex" }.sorted { $0.path < $1.path }
-        return appexes.compactMap { appex in
-            let contents = appex.appendingPathComponent("Contents")
-            guard let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")),
-                  let point = info["NSExtension"] as? [String: Any],
-                  point["NSExtensionPointIdentifier"] as? String == "com.apple.Safari.web-extension",
-                  (point["SFSafariAssociatedContentBlockers"] as? [Any])?.isEmpty ?? true else { return nil }
-            let resources = contents.appendingPathComponent("Resources", isDirectory: true)
-            return FileManager.default.fileExists(atPath: resources.appendingPathComponent("manifest.json").path) ? resources : nil
-        }
+        SafariExtensionCatalog.inspect(bundle).filter { $0.reason == nil }.map(\.resources)
     }
 
     /// Takes the extension up again, the way Chrome's reload button does
@@ -1856,6 +1844,7 @@ final class Extensions: NSObject, ObservableObject {
             let copy = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
             do {
                 try? files.removeItem(at: copy)
+                try SafariExtensionCatalog.validate(source)
                 try files.copyItem(at: source, to: copy)
                 try ExtensionShims.prepare(copy, fresh: true)
             } catch {
@@ -1914,9 +1903,9 @@ final class Extensions: NSObject, ObservableObject {
                 save()
             }
             guard let item = installed.first(where: { $0.id == id }) else { return }
-            var nativeStarted = true
+
             guard item.enabled else { return }
-            let started = await load(item) && nativeStarted
+            let started = await load(item)
             browser?.announce(started ? "\(item.name) reloaded" : "\(item.name) didn't start", mark: started ? "puzzlepiece.extension" : "exclamationmark.triangle", feedback: started ? .success : nil)
         }
     }
@@ -2411,7 +2400,7 @@ final class Extensions: NSObject, ObservableObject {
 
         var errorDescription: String? {
             switch self {
-            case .already(let name): return "\(name) is in Yab already."
+            case .already(let name): return "\(name) is in Cirrus already."
             case .noManifest: return "That has no manifest.json or compatible Safari web extension."
             }
         }
@@ -2426,12 +2415,33 @@ final class Extensions: NSObject, ObservableObject {
         let scoped = chosen.startAccessingSecurityScopedResource()
         defer { if scoped { chosen.stopAccessingSecurityScopedResource() } }
         let files = FileManager.default
-        // ponytail: an app with several Safari web extensions offers its first here; the
-        // review takes one candidate. installFolder(at:) adds them all.
-        let source = files.fileExists(atPath: chosen.appendingPathComponent("manifest.json").path)
-            ? chosen : Self.safariWebExtensions(in: chosen).first ?? chosen
+        let source: URL
+        if files.fileExists(atPath: chosen.appendingPathComponent("manifest.json").path) {
+            source = chosen
+        } else {
+            let candidates = Self.safariWebExtensions(in: chosen)
+            guard !candidates.isEmpty else { throw NotAdded.noManifest }
+            if candidates.count == 1 {
+                source = candidates[0]
+            } else {
+                let prompt = NSAlert()
+                prompt.messageText = "Choose a Safari web extension"
+                prompt.informativeText = chosen.lastPathComponent
+                let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
+                for url in candidates {
+                    picker.addItem(withTitle: url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent)
+                }
+                prompt.accessoryView = picker
+                prompt.addButton(withTitle: "Review…")
+                prompt.addButton(withTitle: "Cancel")
+                guard prompt.runModal() == .alertFirstButtonReturn,
+                      candidates.indices.contains(picker.indexOfSelectedItem) else { throw CancellationError() }
+                source = candidates[picker.indexOfSelectedItem]
+            }
+        }
         guard files.fileExists(atPath: source.appendingPathComponent("manifest.json").path) else { throw NotAdded.noManifest }
         if let here = installed.first(where: { $0.source == source.path }) { throw NotAdded.already(here.name) }
+        try SafariExtensionCatalog.validate(source)
         let id = try WebExtensionFolder.unpackedID(source)
         guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { throw CancellationError() }
         if let here = installed.first(where: { $0.id == id }) { throw NotAdded.already(here.name) }

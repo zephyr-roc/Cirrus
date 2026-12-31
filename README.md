@@ -15,3 +15,12 @@ An independent macOS browser derived from [Yab 0.69.0](https://github.com/yetano
 Use a Mac running macOS 15.4 or later with Xcode 26 or newer. Run ./build.sh followed by ./scripts/package-dmg.sh. The result is build/Cirrus.dmg.
 
 Upstream development documentation, mobile clients and benchmark fixtures describe Yab. The desktop distribution uses the Swift package and scripts in this fork. See LICENSE, NOTICE, TRADEMARKS.md and THIRD_PARTY_NOTICES.md for attribution. The Mac app uses SF Symbols in place of the separately licensed Central Icon System assets.
+
+## Import an installed Safari extension
+
+1. Open Settings → Extensions → Add → Import from Safari. With no extensions installed, the Add view opens immediately.
+2. Cirrus looks in /Applications and ~/Applications, including app subfolders. Search by host app or extension. Choose Folder also accepts an app in another location.
+3. Review the selected extension and its requested sites and permissions, then choose Add. Cancel discards the staged copy.
+
+Only the web resources of the selected Safari Web Extension are copied. The Safari app, its native plug-ins, and their containers are never run or imported. Cirrus does not copy enabled states, site access, passwords, cookies, or sessions. Native Safari App Extensions, content blockers, and required native messaging are marked unavailable. Extensions using optional native features can be partially functional. After a host update, reload the extension in Cirrus to review changes.
+

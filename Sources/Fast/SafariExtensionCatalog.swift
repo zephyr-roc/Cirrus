@@ -55,7 +55,7 @@ enum SafariExtensionCatalog {
             default:
                 if (point["SFSafariAssociatedContentBlockers"] as? [Any])?.isEmpty == false {
                     reason = "Requires a companion content blocker"
-                } else if json == nil {
+                } else if json?["name"] as? String == nil || json?["version"] as? String == nil || json?["manifest_version"] as? Int == nil {
                     reason = "Missing or invalid manifest"
                 } else if (json?["permissions"] as? [String])?.contains("nativeMessaging") == true {
                     reason = "Requires its Safari companion app"
@@ -73,7 +73,7 @@ enum SafariExtensionCatalog {
 
     private static func dictionary(_ url: URL, plist: Bool) -> [String: Any]? {
         guard let meta = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-              meta.isRegularFile == true, let bytes = meta.fileSize, bytes <= 2_000_000,
+              meta.isRegularFile == true, let bytes = meta.fileSize, bytes <= 1_000_000,
               let data = try? Data(contentsOf: url) else { return nil }
         if plist { return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]

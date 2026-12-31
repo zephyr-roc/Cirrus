@@ -25,7 +25,7 @@ struct ExtensionsPane<Rows: View>: View {
 
     var body: some View {
         if #available(macOS 15.4, *) {
-            Chooser(browser: browser, model: model, extensions: PageEngineFactory.chromiumEnabled ? Extensions.of(browser) : ExtensionsPage.listed(browser, model), adding: .shared, rows: rows)
+            Chooser(browser: browser, model: model, extensions: ExtensionsPage.listed(browser, model), adding: .shared, rows: rows)
         } else {
             rows()
         }
@@ -43,7 +43,7 @@ struct ExtensionsPane<Rows: View>: View {
             Group {
                 if let step = ExtensionAdd.step(model.opened) {
                     ExtensionAdd(step: step, browser: browser, model: model, extensions: extensions, adding: adding)
-                } else if model.opened == nil, (!PageEngineFactory.chromiumEnabled && extensions.installed.isEmpty && !SignIns.split(browser)) || adding.busy {
+                } else if model.opened == nil, (extensions.installed.isEmpty && !SignIns.split(browser)) || adding.busy {
                     // Nothing yet: the page is the way in. And while the first
                     // ones are going in, it stays that way until they land.
                     // With spaces signed in apart, the list stays, with which
@@ -56,6 +56,7 @@ struct ExtensionsPane<Rows: View>: View {
             .dropDestination(for: URL.self) { urls, _ in
                 guard let file = urls.first, file.isFileURL,
                       (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
+                adding.target = extensions
                 adding.choose(folder: file, model: model)
                 return true
             }
@@ -215,7 +216,14 @@ final class ExtensionAdding: ObservableObject {
         error = nil
         withAnimation(Motion.settle) { phase = .working("Adding…") }
         Task {
-                _ = await extensions.add(candidate, giving: given)
+            let loaded = await extensions.add(candidate, giving: given)
+            if !loaded {
+                phase = .idle
+                self.candidate = nil
+                model.open(extension: ExtensionAdd.Step.arrival.rawValue)
+                self.error = "WebKit could not start this extension. Check its permissions and compatibility."
+                return
+            }
             self.candidate = nil
             await land(extensions.installed.contains { $0.id == candidate.id } ? [candidate.id] : [], model, icon: candidate.icon)
         }
@@ -281,6 +289,7 @@ struct ExtensionAdd: View {
     /// The pane's height, so a long list scrolls inside itself and the
     /// mark, the words and the button always fit around it.
     @State private var pane: CGFloat = 500
+    @State private var showingSafari = false
 
     private var working: Bool { if case .working = adding.phase { return true } else { return false } }
     private var landed: Bool { adding.phase == .landed }
@@ -409,18 +418,21 @@ struct ExtensionAdd: View {
             switch adding.way {
             case .browser(let name):
                 let count = adding.fresh[name]?.count ?? 0
-                return count == 1 ? "\(name) has one that isn't in Yab yet." : "\(name) has \(count) that aren't in Yab yet."
+                return count == 1 ? "\(name) has one that isn't in Cirrus yet." : "\(name) has \(count) that aren't in Cirrus yet."
             case .store:
-                return adding.linkIsGood ? "There's a link to one on the clipboard." : "In the store, press Add to Yab on an extension's page. Or paste its link here."
+                return adding.linkIsGood ? "There's a link to one on the clipboard." : "In the store, press Add to Cirrus on an extension's page. Or paste its link here."
             case .folder:
-                return "Review website access before adding the extension."
+                return "Choose an installed Safari web extension or a folder with manifest.json. Review website access before adding it."
             }
         case .pick:
             if working { return "Ones from the store come from the store again, so the copy you get is the one it signed." }
             return "From \(from ?? "the other browser"). The ones switched on there are ticked."
         case .review:
             guard let candidate = adding.candidate else { return "" }
-            let origin = candidate.fromStore ? "WebKit Extensions" : "From “\(candidate.packageName ?? candidate.source?.lastPathComponent ?? "a folder")”"
+            let app = candidate.source?.pathComponents.last { $0.hasSuffix(".app") || $0.hasSuffix(".appex") }
+            let host = candidate.source?.pathComponents.last { $0.hasSuffix(".app") }
+            let name = candidate.packageName ?? host ?? app ?? candidate.source?.lastPathComponent ?? "a folder"
+            let origin = candidate.fromStore ? "WebKit Extensions" : "From “\(name)”"
             let meta = [candidate.version.isEmpty ? nil : candidate.version, origin].compactMap { $0 }.joined(separator: " · ")
             return candidate.about.isEmpty ? meta : "\(candidate.about)\n\(meta)"
         }
@@ -472,7 +484,20 @@ struct ExtensionAdd: View {
         switch step {
         case .arrival:
             VStack(spacing: 8) {
-                Text("Select an app or a folder containing manifest.json.").font(.callout).foregroundStyle(.secondary)
+                Button {
+                    showingSafari = true
+                } label: {
+                    Label("Import from Safari…", systemImage: "safari")
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 24)
+                }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $showingSafari) {
+                    SafariExtensionPicker(installed: Set(extensions.installed.compactMap(\.source))) { resources in
+                        adding.target = extensions
+                        adding.choose(folder: resources, model: model)
+                    }
+                }
             }
             .frame(maxWidth: 300)
         case .pick:
@@ -570,7 +595,7 @@ struct ExtensionAdd: View {
                         }
                         Spacer(minLength: 8)
                         if item.keptOnly {
-                            Text("can't run in Yab").font(.callout).foregroundStyle(.tertiary)
+                            Text("can't run in Cirrus").font(.callout).foregroundStyle(.tertiary)
                         } else if !item.enabled {
                             Text("off in \(from ?? "")").font(.callout).foregroundStyle(.tertiary)
                         } else if !item.fromStore {
@@ -597,7 +622,7 @@ struct ExtensionAdd: View {
         guard let kept = item.kept, !kept.isEmpty else { return nil }
         guard item.keptOnly else { return kept.line }
         let rules = kept.blocking == 0 ? "" : kept.blocking == 1 ? " Its 1 blocking rule stays in \(browserName)." : " Its \(kept.blocking) blocking rules stay in \(browserName)."
-        return "Its \(BlockerWords.brought(kept.sites.count, kept.hiding.count)) go to Yab's built-in blocker, which uses the same lists.\(rules)"
+        return "Its \(BlockerWords.brought(kept.sites.count, kept.hiding.count)) go to Cirrus's built-in blocker, which uses the same lists.\(rules)"
     }
 
     /// What it may do, in words, before the yes.
