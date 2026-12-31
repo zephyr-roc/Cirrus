@@ -19,7 +19,7 @@ struct YabApp: App {
     @NSApplicationDelegateAdaptor(Links.self) private var links
 
     var body: some Scene {
-        Window("Yab", id: "browser") {
+        Window("Cirrus", id: "browser") {
             ContentView(browser: browser)
                 .windowFloor(browser)
         }
@@ -477,7 +477,7 @@ private struct SettingsItems: View {
         Button("Settings…") { selected.tuning = true }
             .shortcut(.settings)
         Divider()
-        Button("Make Yab Default Browser…") {
+        Button("Make Cirrus Default Browser…") {
             Links.becomeDefault { worked in
                 if !worked { selected.announce("macOS kept your old browser", mark: "safari") }
             }

@@ -125,7 +125,6 @@ enum PageScripts {
         // Superhuman checks this real storage API before it will use its
         // installed extension. Share the OPFS implementation with extension
         // pages; leave installation detection to the extension itself.
-        if SiteAgent.extensionAppHosts.contains(arming.host ?? "") { list.append(legacyFileSystem) }
         // chrome.runtime for pages an extension's externally_connectable
         // lets in (ExtensionExternal.swift); the script leaves every other
         // page at its first lines.
