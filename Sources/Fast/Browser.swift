@@ -8889,7 +8889,7 @@ extension Browser {
     /// An extension's preference tabs are document controls. Leave their
     /// fragment navigation and page click handlers to the extension.
     nonisolated static func extensionFragment(_ url: URL, on shown: URL?) -> Bool {
-        ["chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
+        ["webkit-extension"].contains(url.scheme?.lowercased() ?? "")
             && sameDocument(url, shown)
     }
 
@@ -10050,7 +10050,7 @@ extension Browser: PageEvents {
         // pages. Script navigation (NordPass's OAuth window.open _self)
         // must use the same view replacement as typing a new address.
         if action.targetIsMainFrame == true, page.engine == .webKit,
-           ["http", "https", "chrome-extension", "webkit-extension"].contains(scheme),
+           ["http", "https", "webkit-extension"].contains(scheme),
            let here = page.url, let source = tab(owning: page),
            source.builtPage === page, tabs.contains(where: { $0 === source }), source.onCross != nil,
            Self.extensionHost(of: here) != Self.extensionHost(of: url) {
@@ -10147,7 +10147,7 @@ extension Browser: PageEvents {
 
         // chrome-extension: an extension's own pages, options, a side
         // panel, a tab it opened. WebKit serves them; nothing else here does.
-        if ChromePages.needsChromium(url) || ["http", "https", "file", "about", "data", "blob", "chrome-extension", "webkit-extension", DiaryPage.scheme, ArtifactPages.scheme].contains(scheme) {
+        if ChromePages.needsChromium(url) || ["http", "https", "file", "about", "data", "blob", "webkit-extension", DiaryPage.scheme, ArtifactPages.scheme].contains(scheme) {
             // yab:// pages' handlers, there only on the way to one of them.
             if action.targetIsMainFrame ?? true {
                 page.webKitFitDiary(to: url)

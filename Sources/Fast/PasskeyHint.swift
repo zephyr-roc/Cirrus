@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import Foundation
 
 // A site asks for a passkey in a build that can't do them.
@@ -17,12 +18,12 @@ import Foundation
 struct PasskeyHint {
     /// Within the corner's one line (Notice.longest): the longer "Passkeys
     /// come to Yab once Apple approves it" was cut in the middle.
-    static let words = "Passkeys await Apple. Sign in another way"
+    static let words = "This build lacks passkey access. Sign in another way"
 
     /// A password is X's alternative, not a second factor already past it.
     static func words(at url: URL?) -> String {
         guard let url, url.host()?.lowercased() == "x.com", signsIn(url) else { return words }
-        return "Passkeys await Apple. Use your password"
+        return "This build lacks passkey access. Use your password"
     }
     static let mark = "key"
     /// Two sentences: read before it goes.

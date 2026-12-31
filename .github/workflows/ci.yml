@@ -7,13 +7,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: webkit-${{ github.ref }}
+  group: webkit-intel-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
-    runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6

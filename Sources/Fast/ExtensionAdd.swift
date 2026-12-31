@@ -55,7 +55,7 @@ struct ExtensionsPane<Rows: View>: View {
             }
             .dropDestination(for: URL.self) { urls, _ in
                 guard let file = urls.first, file.isFileURL,
-                      file.pathExtension.lowercased() == "crx" else { return false }
+                      (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
                 adding.choose(folder: file, model: model)
                 return true
             }
@@ -413,7 +413,7 @@ struct ExtensionAdd: View {
             case .store:
                 return adding.linkIsGood ? "There's a link to one on the clipboard." : "In the store, press Add to Yab on an extension's page. Or paste its link here."
             case .folder:
-                return "An unpacked extension: your own, or one exported from another browser."
+                return "Review website access before adding the extension."
             }
         case .pick:
             if working { return "Ones from the store come from the store again, so the copy you get is the one it signed." }
@@ -472,15 +472,7 @@ struct ExtensionAdd: View {
         switch step {
         case .arrival:
             VStack(spacing: 8) {
-                picker
-                if adding.way == .store {
-                    TextField("Link", text: $adding.link, prompt: Text("Paste a link, or its id"))
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                        .multilineTextAlignment(.leading)
-                        .onSubmit { if adding.linkIsGood { adding.go(model, browser) } }
-                        .onChange(of: adding.link) { _, _ in adding.error = nil }
-                }
+                Text("Select an app or a folder containing manifest.json.").font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: 300)
         case .pick:

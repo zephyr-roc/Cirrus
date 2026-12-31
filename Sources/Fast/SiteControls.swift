@@ -207,9 +207,9 @@ struct SiteControlsView: View {
                 ForEach(buttons) { button in
                     ExtensionTile(button: button, extensions: extensions, native: nil)
                 }
-                Tile(symbol: "plus", tip: "Chrome Web Store") {
+                Tile(symbol: "plus", tip: "Add WebKit extension") {
                     ExtensionPanel.shared.close()
-                    browser.open(Browser.webStore, foreground: true)
+                    browser.openSettings(.extensions)
                 }
             }
         }
@@ -463,11 +463,7 @@ struct SiteControlsView: View {
                 Divider()
             }
             Button("Manage Extensions…", mark: "puzzlepiece.extension") { ExtensionMenu.manage(extensions) }
-            Button("Chrome Web Store…", mark: "storefront") {
-                ExtensionPanel.shared.close()
-                browser.open(Browser.webStore, foreground: true)
-            }
-            Button("Load Unpacked…", mark: "yab.folder.plus") {
+            Button("Add WebKit Extension…", mark: "yab.folder.plus") {
                 ExtensionPanel.shared.close()
                 DispatchQueue.main.async { extensions.installFolder() }
             }

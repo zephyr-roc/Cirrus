@@ -14,3 +14,5 @@ Apache License (see THIRD_PARTY_NOTICES.md).
 "Yab", "Yet Another Browser", the Yab logo and app icons are trademarks of
 Serafim Korablev and are not licensed under the Apache License; see
 TRADEMARKS.md.
+
+Cirrus is an independent derivative of Yab. The macOS build uses an original app icon, system symbols and the system WebKit engine.

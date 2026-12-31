@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import Combine
 import SwiftUI
@@ -39,16 +40,7 @@ enum AppIconStyle: String, CaseIterable, Identifiable {
 
     /// Shown once yours: a post's icons, and the surprise while any is left.
     @MainActor static var choices: [Self] {
-        allCases.filter { style in
-            if style == .standard { return Store.development }
-            if style == .firstEdition { return style.unlocked }
-            if style.halloween { return style.unlocked }
-            // Arcade is Yab Wrapped's prize: not shown at all until it is won.
-            if style == .arcade { return style.unlocked }
-            if PostReward.icons.contains(style) { return style.unlocked }
-            if style == .surprise { return !PostReward.icons.allSatisfy(\.unlocked) }
-            return true
-        }
+        [.original]
     }
 
     var id: String { rawValue }
@@ -88,7 +80,7 @@ enum AppIconStyle: String, CaseIterable, Identifiable {
     }
 
     /// The one worn, as saved.
-    static var saved: Self { Store.settings.string(forKey: key).flatMap(Self.init) ?? .original }
+    static var saved: Self { .original }
 
     /// An open picker also shows awards that were already visible but locked.
     @MainActor static func sharedSettingsChanged(_ keys: Set<String>) {
@@ -123,34 +115,7 @@ enum AppIconStyle: String, CaseIterable, Identifiable {
     }
 
     func image(dark: Bool) -> NSImage? {
-        if self == .surprise { return PostReward.surprisePicture(dark: dark) }
-        if self == .charm {
-            guard let resources = Self.resources else { return nil }
-            let charm = Self.charmNow
-            return CharmDraw.image(resources: resources, left: charm.left, right: charm.right, apart: charm.apart)
-        }
-        let relativePath: String
-        if self == .original, !dark {
-            relativePath = "yab.icns"
-        } else {
-            let name = self == .original ? "yab-dark" : rawValue + (dark ? "-dark" : "")
-            relativePath = "AppIcons/\(name).icns"
-        }
-
-        if let resources = Bundle.main.resourceURL,
-           let image = NSImage(contentsOf: resources.appendingPathComponent(relativePath)) {
-            return image
-        }
-
-        // SwiftPM runs have no app bundle. Reuse compiled icon previews if a
-        // development build exists, but never show the unmasked source art.
-        guard Bundle.main.bundleIdentifier == nil else { return nil }
-        let repo = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let resources = repo.appendingPathComponent("build/yab Dev.app/Contents/Resources")
-        return NSImage(contentsOf: resources.appendingPathComponent(relativePath))
+        Bundle.main.url(forResource: "Cirrus", withExtension: "icns").flatMap { NSImage(contentsOf: $0) }
     }
 
     @MainActor

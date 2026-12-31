@@ -205,20 +205,10 @@ final class Extensions: NSObject, ObservableObject {
 
     static var folder: URL { Store.folder.appendingPathComponent("Extensions", isDirectory: true) }
 
-    /// An extension's pages are served from chrome-extension://<id>/, the
-    /// address they have in Chrome, yab uses the same ids. Servers allow
-    /// their own extension in by that origin (Raindrop's refuses any other),
-    /// and sites look for an extension at it. WebKit's own
-    /// webkit-extension:// is what yab used before; addresses kept from
-    /// then are read as the new ones.
-    static let scheme = "chrome-extension"
-    static let formerScheme = "webkit-extension"
+    static let scheme = "webkit-extension"
+    static let formerScheme = "safari-web-extension"
 
-    static func current(_ url: URL) -> URL {
-        guard url.scheme == formerScheme, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        parts.scheme = scheme
-        return parts.url ?? url
-    }
+    static func current(_ url: URL) -> URL { url }
     private var list: URL { Extensions.list(of: signIn) }
     /// What it keeps in Store.settings under a name of the shared one's: a
     /// space's own under the name and its id.
@@ -1380,7 +1370,7 @@ final class Extensions: NSObject, ObservableObject {
         // build that installed it carried, away from the main thread: the
         // first launch after an update reads and rewrites every script and
         // page each extension ships, hundreds of milliseconds for a big one.
-        try? await Task.detached(priority: .userInitiated) { try ExtensionShims.prepare(folder) }.value
+        try await Task.detached(priority: .userInitiated) { try ExtensionShims.prepare(folder) }.value
         try WebKitIPCBoundary.validateExtensions(at: [folder])
         return try await WKWebExtension(resourceBaseURL: folder)
     }
@@ -1713,39 +1703,7 @@ final class Extensions: NSObject, ObservableObject {
     /// `confirm: false` is for the bench in a test run only, there is no
     /// way to reach it from the real browser.
     func install(from text: String, confirm: Bool = true, giving: Set<String> = []) {
-        guard let id = Crx.id(in: text) else {
-            browser?.announce(Crx.Refused.notAnID.localizedDescription, mark: "exclamationmark.triangle")
-            return
-        }
-        if ApplePasswordExtensionRoute.intercept(id, browser: browser) { return }
-        if installed.contains(where: { $0.id == id }) {
-            browser?.announce("Already installed", mark: "puzzlepiece.extension")
-            return
-        }
-        busy = id
-        installErrors[id] = nil
-        Task {
-            defer { busy = nil }
-            do {
-                let crx = try await Crx.fetch(id)
-                let target = Extensions.folder(for: id)
-                let staged = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
-                // Checked, unpacked and given the shim away from the main
-                // thread, as a synced one is: AdBlock's package held the
-                // window still for seconds.
-                try await Task.detached(priority: .userInitiated) {
-                    try Crx.unpack(try Crx.verifiedZip(crx, id: id), into: staged)
-                    try ExtensionShims.prepare(staged, fresh: true)
-                }.value
-                try await admit(staged, as: id, fromStore: true, finalFolder: target, confirm: confirm || !Store.testing, giving: giving)
-            } catch {
-                installErrors[id] = String(describing: error)
-                NSLog("Extensions: couldn't install %@: %@", id, String(describing: error))
-                // Ours are short; the system's, a network's, aren't.
-                let said = (error as? Crx.Refused)?.localizedDescription ?? "Couldn't install that extension"
-                browser?.announce(said, mark: "exclamationmark.triangle")
-            }
-        }
+        installFolder()
     }
 
     /// Test-only installation from a frozen, still-verified store package.
@@ -1822,7 +1780,7 @@ final class Extensions: NSObject, ObservableObject {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.allowedContentTypes = [.applicationBundle, .applicationExtension]
+        panel.allowedContentTypes = [.folder, .applicationBundle, .applicationExtension]
         panel.prompt = "Load Extension"
         panel.message = "Choose the folder that holds the extension's manifest.json, or an app with a Safari extension."
         guard panel.runModal() == .OK, let source = panel.url else { return }
@@ -1833,7 +1791,7 @@ final class Extensions: NSObject, ObservableObject {
         guard FileManager.default.fileExists(atPath: source.appendingPathComponent("manifest.json").path) else {
             let found = Self.safariWebExtensions(in: source)
             guard !found.isEmpty else {
-                browser?.announce("That has no manifest.json or Safari extension Yab can run", mark: "exclamationmark.triangle")
+                browser?.announce("That has no manifest.json or compatible Safari web extension", mark: "exclamationmark.triangle")
                 return
             }
             for resources in found { installFolder(at: resources, confirm: confirm, giving: giving) }
@@ -2447,7 +2405,6 @@ final class Extensions: NSObject, ObservableObject {
         let extras: [Extra]
         let shortcuts: Int
         /// Original native package; staged is only the review/WebKit copy.
-        var chromiumFolder: URL? = nil
         var packageName: String? = nil
     }
 
@@ -2457,7 +2414,7 @@ final class Extensions: NSObject, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .already(let name): return "\(name) is in Yab already."
-            case .noManifest: return "That has no manifest.json or Safari extension Yab can run."
+            case .noManifest: return "That has no manifest.json or compatible Safari web extension."
             }
         }
     }
@@ -2504,8 +2461,7 @@ final class Extensions: NSObject, ObservableObject {
             wants: wants,
             extras: Extensions.extras(of: found),
             // Its commands are only listed on a context; this one is never loaded.
-            shortcuts: WKWebExtensionContext(for: found).commands.count,
-            chromiumFolder: nil
+            shortcuts: WKWebExtensionContext(for: found).commands.count
         )
     }
 
@@ -2641,7 +2597,7 @@ final class Extensions: NSObject, ObservableObject {
     nonisolated static func forgetOrigins(of ids: Set<String>, only part: String?, in root: URL) {
         guard !ids.isEmpty else { return }
         let files = FileManager.default
-        let marker = Data("chrome-extension".utf8)
+        let marker = Data("webkit-extension".utf8)
         let wanted = ids.map { Data($0.utf8) }
         for top in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
             for origin in (try? files.contentsOfDirectory(at: top, includingPropertiesForKeys: nil)) ?? [] {
@@ -3112,26 +3068,7 @@ final class Extensions: NSObject, ObservableObject {
     /// Once a day, the store is asked whether anything installed from it has
     /// a newer version; if so it is fetched, checked and swapped in. One that
     /// asks for more than it was installed with is asked about first.
-    func checkForUpdates() {
-        let key = "extensions.checked"
-        let last = Store.settings.object(forKey: key) as? Date ?? .distantPast
-        guard Date().timeIntervalSince(last) > 60 * 60 * 20 else { return }
-        Store.settings.set(Date(), forKey: key)
-        // One from another Mac that waits to be allowed more is updated
-        // once it is turned on and allowed. Every sign-in's, once: they
-        // run one folder.
-        for item in Extensions.everyInstalled() where item.fromStore && item.wants == nil {
-            Task { await update(item) }
-        }
-    }
-
-    /// Chromium's copy is ahead: Chrome's own updater installed a newer
-    /// version from the store. This copy takes it now, by the same check and
-    /// question as the daily one, so both engines run one version.
-    func followChromium(_ id: String) {
-        guard let item = installed.first(where: { $0.id == id }), item.fromStore, item.wants == nil else { return }
-        Task { await update(item) }
-    }
+    func checkForUpdates() {}
 
     /// Its folder updated, by this sign-in or another: taken up again at
     /// the version there, with what that version was allowed.
@@ -3143,37 +3080,6 @@ final class Extensions: NSObject, ObservableObject {
         if installed[index].enabled { await load(installed[index]) }
     }
 
-    private func update(_ item: Installed) async {
-        var parts = URLComponents(string: "https://clients2.google.com/service/update2/crx")!
-        parts.queryItems = [
-            URLQueryItem(name: "response", value: "updatecheck"),
-            URLQueryItem(name: "prodversion", value: Crx.chromeVersion),
-            URLQueryItem(name: "acceptformat", value: "crx3"),
-            URLQueryItem(name: "x", value: "id=\(item.id)&v=\(item.version)&uc"),
-        ]
-        guard let url = parts.url,
-              let (data, _) = try? await URLSession.shared.data(from: url),
-              let xml = String(data: data, encoding: .utf8),
-              // The answer is the <updatecheck> element alone: status="ok"
-              // with a version when there is a newer one, "noupdate" when
-              // not. Read across the whole reply, the first version="" is
-              // the XML declaration's "1.0", and status="ok" is on <app>
-              // either way, which took every reply for an update.
-              let check = xml.range(of: #"<updatecheck\b[^>]*>"#, options: .regularExpression)
-                .map({ String(xml[$0]) }),
-              check.contains("status=\"ok\""),
-              let version = check.range(of: #"\bversion="([^"]+)""#, options: .regularExpression)
-                .map({ String(check[$0].dropFirst(9).dropLast()) }),
-              version != item.version
-        else { return }
-        do {
-            try await take(try await Crx.fetch(item.id), version: version, for: item)
-        } catch {
-            NSLog("Extensions: update of %@ failed: %@", item.id, error.localizedDescription)
-        }
-    }
-
-    /// Test-only: an update from a package on disk. Only the store's answer
     /// and the download are left out; the signature is still checked.
     func updateFrozen(_ id: String, from source: URL) async throws {
         guard Store.testing, let item = installed.first(where: { $0.id == id }), item.fromStore, item.wants == nil
@@ -4719,11 +4625,7 @@ struct ExtensionMenu: View {
             if needle.isEmpty, !extensions.installed.isEmpty {
                 Divider().overlay(Palette.hairline)
                 VStack(spacing: 1) {
-                    Foot("storefront", "Chrome Web Store…") {
-                        ExtensionPanel.shared.close()
-                        extensions.browser?.open(Browser.webStore, foreground: true)
-                    }
-                    Foot("folder", "Load Unpacked…") {
+                    Foot("folder", "Add WebKit Extension…") {
                         ExtensionPanel.shared.close()
                         DispatchQueue.main.async { extensions.installFolder() }
                     }
@@ -4967,7 +4869,6 @@ struct ExtensionMenu: View {
     /// question; the store; a folder.
     private struct Empty: View {
         @ObservedObject var extensions: Extensions
-        @State private var sources: [(source: Chromium.Source, found: [Chromium.Extension])] = []
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
@@ -4975,33 +4876,14 @@ struct ExtensionMenu: View {
                     Text("Add your extensions")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                    Text("Chrome extensions run in Yab. Bring the ones you use, or find new ones.")
+                    Text("Choose a WebKit extension folder or an app with a Safari web extension.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
-                .padding(.bottom, 10)
-                ForEach(sources, id: \.source.id) { entry in
-                    let count = entry.found.count
-                    Choice(title: "From \(entry.source.name)",
-                           detail: extensions.busy != nil ? "Adding…" : "\(count) extension\(count == 1 ? "" : "s")") {
-                        if let icon = entry.source.icon {
-                            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 20, height: 20)
-                        }
-                    } act: {
-                        guard extensions.busy == nil else { return }
-                        extensions.bringIn(entry.found, from: entry.source.name)
-                    }
-                }
-                Choice(title: "Chrome Web Store", detail: "Find new ones") {
-                    Symbol("storefront", size: 12).foregroundStyle(Palette.muted)
-                } act: {
-                    ExtensionPanel.shared.close()
-                    extensions.browser?.open(Browser.webStore, foreground: true)
-                }
-                Choice(title: "Load Unpacked…", detail: "A folder with a manifest.json") {
+                Choice(title: "Add WebKit Extension…", detail: "A folder with a manifest.json") {
                     Symbol("folder", size: 12).foregroundStyle(Palette.muted)
                 } act: {
                     ExtensionPanel.shared.close()
@@ -5009,16 +4891,6 @@ struct ExtensionMenu: View {
                 }
             }
             .padding(ExtensionMenu.inset)
-            .onAppear {
-                // Reading other browsers' preferences is file work: off the
-                // main thread, and the rows for them arrive when it's done.
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let found = Chromium.installed()
-                        .map { (source: $0, found: Chromium.extensions(in: $0).filter(\.enabled)) }
-                        .filter { !$0.found.isEmpty }
-                    DispatchQueue.main.async { sources = found }
-                }
-            }
         }
 
         private struct Choice<Icon: View>: View {

@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 
@@ -573,7 +574,7 @@ struct ConnectManagerPage: View {
         let trouble = adding ? nil : addTrouble(id)
         step(mark: SetUpMark(number: 1, done: added, busy: adding),
              title: "Add the \(name) extension",
-             detail: added ? "Added." : adding ? "Adding…" : trouble ?? "From the Chrome Web Store, into Yab.",
+             detail: added ? "Added." : adding ? "Adding…" : trouble ?? "Choose the manager’s WebKit extension folder.",
              trouble: trouble != nil) {
             if !added && !adding {
                 Button(trouble == nil ? "Add" : "Try Again") { managers.add(id) }.settingsButton()

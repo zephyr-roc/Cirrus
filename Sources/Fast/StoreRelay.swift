@@ -2,17 +2,6 @@
 import Combine
 import WebKit
 
-// The Chrome Web Store, made to work for this browser.
-//
-// The store sees a browser that isn't Chrome and says so: a banner asking to
-// "Switch to Chrome", and an "Add to Chrome" button that stays gray. yab
-// installs from the store on its own (Extensions.install, through Crx), so on
-// the store's pages the banner goes and the gray button is replaced by an
-// "Add to yab" one, the button people already look for, rather than a bar
-// at the bottom of the window they would have to notice. What gets installed
-// is read from the tab's own address, never from anything the page says; the
-// page only asks, and the usual confirmation still stands between the asking
-// and the installing.
 
 final class StoreRelay: NSObject, PageScriptReceiving {
     static let name = "yabStore"
@@ -29,8 +18,6 @@ struct WeakTab {
 }
 
 extension Browser {
-    /// Where "Chrome Web Store…" goes: its extensions, not its themes.
-    static let webStore = URL(string: "https://chromewebstore.google.com/category/extensions")!
 
     /// The page's "Add to yab" was pressed: the extension this tab is showing.
     func addFromStore(_ tab: Tab) { Extensions.here.installFolder() }

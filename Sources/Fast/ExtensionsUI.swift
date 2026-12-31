@@ -570,7 +570,7 @@ struct ExtensionDetail: View {
     }
 
     private func source(_ item: Installed) -> String {
-        if item.fromStore { return "Chrome Web Store" }
+        if item.fromStore { return "WebKit" }
         return item.source.map { "From “\(URL(fileURLWithPath: $0).lastPathComponent)”" } ?? "From a folder"
     }
 
@@ -1280,7 +1280,7 @@ extension ShortcutRecorder {
     }
 }
 
-/// On an extension's page in the Chrome Web Store, the offer to add it,
+/// On an extension's page in the WebKit, the offer to add it,
 /// where the store's own button only says "Switch to Chrome". The page's
 /// own "Add to Yab" is the way in (StoreRelay); only where a store that has
 /// changed its markup leaves no room for it does the corner offer it, once
@@ -1328,8 +1328,6 @@ struct StoreOffer: View {
     }
 
     static func isStorePage(_ url: URL) -> Bool {
-        let host = url.host()?.lowercased() ?? ""
-        return host == "chromewebstore.google.com"
-            || (host == "chrome.google.com" && url.path.hasPrefix("/webstore"))
+        false
     }
 }

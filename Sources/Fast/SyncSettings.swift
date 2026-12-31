@@ -1,3 +1,4 @@
+// Modified for Cirrus. WebKit-only macOS fork.
 import AppKit
 import SwiftUI
 import SyncKit
@@ -88,7 +89,7 @@ struct SyncPage: View {
                     .controlSize(.small)
             }
             .settingsAnchor("sync-passwords")
-            SettingsRow("Extensions and plugins", detail: "Sync Chrome Web Store extensions and saved plugins. Unpacked extensions stay on their Mac.") {
+            SettingsRow("Extensions and plugins", detail: "Sync extension settings and saved plugins. Unpacked extensions stay on their Mac.") {
                 Text("\(sync.counts[SyncAddons.ext] ?? 0)")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()

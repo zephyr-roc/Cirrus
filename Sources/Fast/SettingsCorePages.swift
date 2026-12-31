@@ -6,7 +6,7 @@ import SwiftUI
 // what it shows, so an update's progress or a mail coming in draws
 // that page again and not the whole pane (SettingsDetail).
 
-/// Version and updates first, then the engine and Show Yab, app-level
+/// Version and updates first, then the engine and Show Cirrus, app-level
 /// controls, files and the steps still to do.
 /// Once Yab opens the links, the default-browser step leaves the page.
 struct GeneralPage: View {
@@ -31,38 +31,21 @@ struct GeneralPage: View {
                     .frame(width: 40, height: 40)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(updater.stage == .none ? "Yab \(Updater.version)" : versionTitle)
+                    Text("Cirrus \(Updater.version)")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(updater.stage == .none ? SettingsWords.text("Up to date. ") + versionDetail : versionDetail)
+                    Text("System WebKit")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                versionControl
+                Link("Releases", destination: URL(string: "https://github.com/zephyr-roc/Cirrus/releases")!)
             }
             .settingsAnchor("updates")
-            SettingsRow("Nightly builds", detail: "Install new builds before Stable.") {
-                Toggle(SettingsWords.text("Nightly builds"), isOn: $nightly)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-            .settingsAnchor("nightly")
-            .onChange(of: nightly) { _, on in
-                if !on { Task { await offerStable() } }
-            }
-            SettingsRow("Update automatically", detail: "Restart Yab to install updates while your Mac is idle.") {
-                Toggle("Update automatically", isOn: $automatic)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-            .settingsAnchor("update-automatically")
         }
         Section {
             EngineGeneralRows(model: model)
-            ShortcutActionRow(does: SettingsWords.text("Show Yab"), action: .showYab,
+            ShortcutActionRow(does: SettingsWords.text("Show Cirrus"), action: .showYab,
                               slot: Keymap.shared.slot(.showYab), pill: true)
                 .settingsAnchor("show-yab")
         }
@@ -208,7 +191,7 @@ struct BringInPage: View {
         OtherHistoryRows()
         if #available(macOS 15.4, *) {
             Section {
-                SettingsRow("Bring extensions in", detail: "Import extensions available in the Chrome Web Store.") {
+                SettingsRow("Bring extensions in", detail: "Review WebKit extensions from a folder or an installed Safari app.") {
                     Button(SettingsWords.text("Choose…")) { model.open(extension: ExtensionAdd.Step.arrival.rawValue) }.settingsButton()
                 }
                 .settingsAnchor("import-extensions")
@@ -736,7 +719,7 @@ struct PasswordsPage: View {
             saving = "\(owner.name) fills and saves passwords on pages while its extension is on."
         }
         let passkeys = !prefs.passkeysPossible
-            ? "Passkeys are not yet available in Yab."
+            ? "This build lacks Apple’s browser entitlement. Apple Passwords and cross-site passkeys are unavailable."
             : Passkeys.access == .denied
             ? "Allow passkeys in System Settings › Privacy & Security › Passkeys Access for Web Browsers."
             : "Passkeys use Touch ID, iCloud, a phone nearby or a security key."
@@ -996,11 +979,9 @@ struct AboutPage: View {
                     .frame(width: 72, height: 72)
                     .padding(.bottom, 4)
                 // The name and the line the welcome says first.
-                Text("yet another browser.").font(.system(size: 20, weight: .semibold))
+                Text("Cirrus").font(.system(size: 20, weight: .semibold))
                 Text("Version \(Updater.version)").foregroundStyle(.secondary)
-                // The engine's own number, as the helper read it from CEF;
-                // absent on WebKit and before the helper says hello.
-                Text("Cirrus · WebKit")
+                Text("An independent WebKit fork of Yab")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.top, 6)

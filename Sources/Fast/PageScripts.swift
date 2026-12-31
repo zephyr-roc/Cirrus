@@ -164,7 +164,7 @@ enum PageScripts {
             ("sent", [sent]), ("call", [call]), ("scroll", [scroll, drawn]), ("picker", [picker]), ("links", [linkCards] + peekOrigins),
             ("swipe", [swipe]), ("images", [images]), ("isolate", [isolate]),
             ("share", [share, shareBridge]), ("dev", [dev, devBridge]), ("badge", [badge, badgeBridge]), ("icons", [icons]),
-            ("push", [push, pushBridge]), ("watched", [watched]), ("pip", [pip]), ("hold", [navigationHold]), ("topdrag", [TopDragRelay.script]), ("fileSystem", [legacyFileSystem]),
+            ("push", [push, pushBridge]), ("watched", [watched]), ("pip", [pip]), ("hold", [navigationHold]), ("topdrag", [TopDragRelay.script]),
         ]
         return named.contains { left.contains($0.0) && $0.1.contains { $0 === script } }
     }
@@ -252,7 +252,6 @@ enum PageScripts {
     private static let images = script(ImageRelay.watch, .atDocumentStart, mainOnly: false)
     private static let isolate = Isolate.script
     /// Made once a launch: Chrome's version moves every four weeks.
-    private static let legacyFileSystem = script(PageScript.load("legacy-file-system"), .atDocumentStart, mainOnly: true, in: .page)
     private static let passkeys = script(PasskeyRelay.page, .atDocumentStart, mainOnly: false, in: .page)
     private static let withoutPasskeys = script(FormRelay.withoutPasskeys, .atDocumentStart, mainOnly: false, in: .page)
     private static let passkeyBridge = script(PasskeyRelay.bridge, .atDocumentStart, mainOnly: false)

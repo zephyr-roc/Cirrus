@@ -1,3 +1,4 @@
+// Modified for Cirrus. Use a separate application support and Keychain namespace.
 import Foundation
 
 // Where everything this browser keeps is kept.
@@ -53,13 +54,8 @@ public enum Store {
     /// items, its socket: "Yab", "Yab Dev", or a test world's "Yab (…)".
     /// A copy delivered for one task (Code.app) names its own folder in its
     /// Info.plist (YabDataName), so it runs beside the other dev copies.
-    public static let name: String = world.map { "Yab (\($0))" } ?? delivered ?? (prerelease ? "Yab Prerelease" : development ? "Yab Dev" : "Yab")
-    private static let delivered: String? = (Bundle.main.object(forInfoDictionaryKey: "YabDataName") as? String)
-        .flatMap { name in development && name.hasPrefix("Yab ") ? name : nil }
-
-    /// What it kept them under until October 2026, when it was still called
-    /// Fast inside: looked for once, and moved (`folder`, Vault, Wallet).
-    public static let oldName: String = world.map { "Fast (\($0))" } ?? delivered.map { "Fast" + $0.dropFirst(3) } ?? (prerelease ? "Fast Prerelease" : development ? "Fast Dev" : "Fast")
+    public static let name: String = world.map { "Cirrus WebKit (\($0))" } ?? "Cirrus WebKit"
+    public static let oldName = "Cirrus WebKit Legacy"
 
     /// Set by the browser before it touches anything: only the browser moves
     /// the old folder to the new name. The yab command uses whichever is there.
@@ -206,7 +202,7 @@ public enum Store {
     /// where the tabs go must not change yours.
     public static let settings: UserDefaults = {
         guard testing else { return .standard }
-        let suite = world == "test" ? "dev.serafim.fast.test" : "dev.serafim.fast.test.\(world ?? "")"
+        let suite = world == "test" ? "io.github.zephyr-roc.cirrus.webkit.test" : "io.github.zephyr-roc.cirrus.webkit.test.\(world ?? "")"
         guard let settings = UserDefaults(suiteName: suite) else {
             preconditionFailure("Cannot open isolated test settings: \(suite)")
         }
