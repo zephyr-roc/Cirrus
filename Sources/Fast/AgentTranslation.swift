@@ -15,7 +15,7 @@ enum AgentTranslation {
         let panel = NSAlert()
         panel.messageText = "Translate with a local agent?"
         panel.informativeText = "Send visible paragraphs from \(page.host ?? "this page"), including text loaded as you scroll, to the selected CLI in text-only mode. Its model may process text online and use your plan’s quota."
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 330, height: 28))
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 330, height: 28), pullsDown: false)
         for plan in choices {
             let model = plan.cli == defaults.cli ? defaults.model : nil
             picker.addItem(withTitle: plan.tool + (model.map { " · " + $0 } ?? ""))

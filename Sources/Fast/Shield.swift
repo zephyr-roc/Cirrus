@@ -512,7 +512,6 @@ final class Shield: ObservableObject {
         for controller in attached.allObjects {
             fit(controller, for: fitting(controller).host)
         }
-        ShieldChromium.tell()
     }
 
     /// For the bench, after it put these lists on and off a page by hand:
@@ -848,7 +847,6 @@ final class Shield: ObservableObject {
         let rules = convert(texts)
         let split = Filters.lists(rules)
         attempt.convert = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
-        ShieldChromium.write(rules)
         writeSkips(rules.skips)
         attempt.rules = rules.count - (split?.left ?? 0)
         attempt.exceptions = rules.exceptions.count

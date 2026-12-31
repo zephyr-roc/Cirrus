@@ -344,7 +344,6 @@ enum SiteNotices {
         }
         guard await MailNotify.shared.center.permission() == .allowed else { return record(note) }
         let content = Self.content(note)
-        await addButtons(note, to: content)
         var shown: UNNotificationContent = content
         if let picture {
             if let face = try? await face(note, picture: picture, content: content) {
@@ -737,9 +736,6 @@ enum SiteNotices {
         case let row where row.hasPrefix("revoke:"):
             // Site Controls' cross on one of the page in front's rows.
             if let tab = browser.active { SiteFacts(tab: tab).allowed.first { $0.title == String(row.dropFirst(7)) }?.forget() }
-        case let press where press.hasPrefix("button"):
-            // "button0" or "button1": the newest notification's own button.
-            if let note = shown.last, let index = Int(press.dropFirst("button".count)) { answer(buttonAction(index), info(note)) }
         case let click where click.hasPrefix("click"):
             if let note = pick("click") { answer(UNNotificationDefaultActionIdentifier, info(note)) }
         case let dismiss where dismiss.hasPrefix("dismiss"):

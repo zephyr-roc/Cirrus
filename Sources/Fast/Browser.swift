@@ -10281,22 +10281,6 @@ extension Browser: PageEvents {
             tab.firstSite = Browser.site(host)
         }
         tab.httpNavigation.clearFallback()
-        if page.engine == .chromium {
-            tab.applyRememberedZoom()
-            // CEF has canceled the previous document's native callbacks,
-            // including when this document has the same origin.
-            dropAsks(tab)
-            windowsLeft(tab)
-            tab.untrusted = nil
-            tab.typing = false
-            // Page scripts share their document lifecycle with WebKit.
-            chromiumScriptsCommitted(tab)
-            // TODO(chromium): migrate the WebKit-only commit side effects below.
-            tab.failure = nil
-            tab.releaseNavigation()
-            tab.uncover()
-            return
-        }
         tab.navigationCommitted(navigation, behind: tab.id != activeID)
         // Another site's page came up: its questions go (asksMoved).
         if let url = page.url { asksMoved(tab, to: url, committed: true) }
@@ -10353,15 +10337,6 @@ extension Browser: PageEvents {
     private func finished(_ page: any PageHandle) {
         guard let tab = tab(owning: page), let url = tab.address else { return }
         Startup.mark("page")
-        if page.engine == .chromium {
-            chromiumScriptsFinished(tab)
-            tab.releaseNavigation()
-            tab.uncover()
-            tab.returnToPlace()
-            tab.returnTyped()
-            if !tab.shy && !tab.bench { history(for: tab).record(url, title: tab.title, space: visitSpace(tab)) }
-            return
-        }
         if floating == tab.id, floater.kind == .video, picturing == nil { refloat(tab) }
         // A site with media keeps its pages in processes of their own.
         if let web = page.webKit { SiteProcesses.learn(from: web) }

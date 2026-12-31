@@ -1425,10 +1425,6 @@ extension Browser {
         case "started":
             guard let id = body["id"] as? String, RelayGuard.shareFrame(frame, of: tab, capture: capture) else { return }
             Share.shared.add(Share.Session(id: id, caller: tab, browser: self, frame: frame, source: nil))
-        case "native":
-            guard let id = body["id"] as? String, RelayGuard.shareFrame(frame, of: tab, capture: capture),
-                  let session = Share.shared.sessions[id], session.native, session.caller === tab else { return }
-            nativeStarted(session, stay: body["stay"] as? Bool ?? false)
         default:
             break
         }
@@ -1599,10 +1595,7 @@ extension Browser {
 
     private func shareOwn(_ tab: Tab, _ picker: SharePicker, _ item: SharePicker.Item, _ source: Share.Source) {
         guard let frame = picker.frame else { return }
-        shareNative(tab, picker, source) { [weak self] taken in
-            guard !taken else { return }
-            self?.shareOwn(tab, frame: frame, token: picker.token, most: picker.most, label: item.title, source: source)
-        }
+        shareOwn(tab, frame: frame, token: picker.token, most: picker.most, label: item.title, source: source)
     }
 
     /// `recorder`: the extension recording, named on the shown tab's pill

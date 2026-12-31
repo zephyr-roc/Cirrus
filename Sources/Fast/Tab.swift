@@ -4482,7 +4482,6 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     }
 
     private func discard() {
-        sleepAttempt = nil
         cancelVideoOpening()
         // Asleep, put down or closed: the next look builds it afresh, under
         // the picture it slept with, if any (`cover`).

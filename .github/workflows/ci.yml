@@ -7,12 +7,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cirrus-release-${{ github.ref }}
+  group: cirrus-webkit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:

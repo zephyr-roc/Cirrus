@@ -1495,9 +1495,6 @@ final class StageView: NSView {
             }
             // A Chromium page leaves its placeholder here (#1214): kept at
             // the stage's size, and back after another tab was shown.
-            if let stand, window != nil {
-                stand.place(in: self, frame: bounds)
-            }
             stopFollowing()
             return
         }

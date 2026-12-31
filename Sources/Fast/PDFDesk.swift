@@ -765,7 +765,6 @@ final class PDFPaper: ObservableObject {
         generation &+= 1
         starting = false
         heardPDF = false
-        nativeAnalysis.unavailable()
         desk?.flushWorking()
         pdf = desk != nil
         fillable = false

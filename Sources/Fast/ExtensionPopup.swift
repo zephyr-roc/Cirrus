@@ -446,7 +446,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     }
 
     private func failLayout(_ reason: String) {
-        popupTrace("WebKit popup layout failed: \(reason)")
+        NSLog("WebKit popup layout failed: %@", reason)
         close()
         layoutState = "failed"
     }

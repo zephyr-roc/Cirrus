@@ -43,10 +43,7 @@ enum EngineDefault: String, CaseIterable, Sendable {
 
     /// The engine of a tab with no rule and memory to spare.
     var base: PageEngineKind {
-        switch self {
-        case .auto, .chromium: .chromium
-        case .webKit, .webKitFirst: .webKit
-        }
+        .webKit
     }
 }
 

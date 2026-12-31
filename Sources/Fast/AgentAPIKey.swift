@@ -1,3 +1,4 @@
+// Modified for Cirrus. Isolate API keys from other browser profiles.
 import Foundation
 import Security
 import YabStore
@@ -19,7 +20,7 @@ import YabStore
 // rest of Connect (AgentSetup's skill, tools and command) goes on as it
 // does after a plan's sign-in.
 enum AgentKey {
-    private static let service = "dev.serafim.fast.agent-key"
+    private static let service = "io.github.zephyr-roc.cirrus.webkit.agent-key"
 
     /// The env name each CLI takes its key by.
     static let anthropic = "ANTHROPIC_API_KEY"

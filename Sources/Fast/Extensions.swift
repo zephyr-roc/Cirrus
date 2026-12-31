@@ -1704,32 +1704,9 @@ final class Extensions: NSObject, ObservableObject {
         installFolder()
     }
 
-    /// Test-only installation from a frozen, still-verified store package.
+    /// An upstream fixture must never load a packaged store extension.
     @discardableResult
-    func installFrozen(_ id: String, at source: URL, giving: Set<String> = []) -> Bool {
-        guard !ApplePasswordExtensionRoute.intercept(id, browser: browser) else { return false }
-        guard Store.testing, Crx.id(in: id) == id, !installed.contains(where: { $0.id == id }) else { return false }
-        busy = id
-        installErrors[id] = nil
-        Task {
-            defer { busy = nil }
-            do {
-                let target = Extensions.folder(for: id)
-                let staged = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
-                try await Task.detached(priority: .userInitiated) {
-                    let crx = try Data(contentsOf: source)
-                    try self.prepareReview(crx, id: id, into: staged)
-                }.value
-                try await admit(staged, as: id, fromStore: true, finalFolder: target,
-                                confirm: false, giving: giving)
-            } catch {
-                installErrors[id] = String(describing: error)
-                NSLog("Extensions: couldn't install frozen %@: %@", id, String(describing: error))
-                browser?.announce("Couldn't install that extension", mark: "exclamationmark.triangle")
-            }
-        }
-        return true
-    }
+    func installFrozen(_ id: String, at source: URL, giving: Set<String> = []) -> Bool { false }
 
     /// One installed on another Mac, its package fetched here (SyncInstalls):
     /// checked as any from the store is, and put in without asking, since
@@ -2427,7 +2404,7 @@ final class Extensions: NSObject, ObservableObject {
                 let prompt = NSAlert()
                 prompt.messageText = "Choose a Safari web extension"
                 prompt.informativeText = chosen.lastPathComponent
-                let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
+                let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28), pullsDown: false)
                 for url in candidates {
                     picker.addItem(withTitle: url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent)
                 }

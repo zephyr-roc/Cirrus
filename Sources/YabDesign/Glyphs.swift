@@ -216,3 +216,22 @@ public struct Symbol: View {
         }
     }
 }
+/// A menu line in the app's own drawing: its title, and beside it the mark
+/// the same action wears in ⌘K, at the size a menu's symbol takes. With
+/// none, a variant of the line above it, the title keeps the titles' column
+/// all the same, as in the Mac's own menus.
+extension Button where Label == SwiftUI.Label<Text, Image> {
+    @MainActor public init(_ title: String, mark: String?, action: @escaping () -> Void) {
+        self.init(action: action) { MenuMark.label(title, mark) }
+    }
+
+    @MainActor public init(_ title: String, mark: String?, role: ButtonRole?, action: @escaping () -> Void) {
+        self.init(role: role, action: action) { MenuMark.label(title, mark) }
+    }
+}
+
+extension Menu where Label == SwiftUI.Label<Text, Image> {
+    @MainActor public init(_ title: String, mark: String?, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { MenuMark.label(title, mark) }
+    }
+}

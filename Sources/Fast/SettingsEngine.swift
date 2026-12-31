@@ -29,7 +29,7 @@ private extension EngineDefault {
         switch self {
         case .auto: Glyphs.image("yab.fork", side: 16)
         case .webKit, .webKitFirst: Self.logo("webkit")
-        case .chromium: Self.logo("chromium")
+        case .chromium: Self.logo("webkit")
         }
     }
 
@@ -148,7 +148,7 @@ final class EngineToolbar: NSObject {
 }
 
 private let engineChoices: [(title: String, value: PageEngineKind)] = [
-    (title: "Chromium", value: .chromium), (title: "WebKit", value: .webKit),
+    (title: "WebKit", value: .webKit),
 ]
 
 /// One of the owner's rules: the site's mark, the site, its engine.
@@ -213,12 +213,12 @@ final class EngineSiteEditing: ObservableObject {
     struct Draft: Identifiable {
         let id = UUID()
         var site = ""
-        var kind: PageEngineKind = .chromium
+        var kind: PageEngineKind = .webKit
     }
 
     @Published var draft: Draft?
 
-    func open(site: String = "", kind: PageEngineKind = .chromium) { draft = Draft(site: site, kind: kind) }
+    func open(site: String = "", kind: PageEngineKind = .webKit) { draft = Draft(site: site, kind: kind) }
     func close() { draft = nil }
 
     /// "figma.com", "https://www.figma.com/file/…": the exact host.
