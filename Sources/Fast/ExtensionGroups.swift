@@ -68,10 +68,7 @@ final class ExtensionGroups {
 
     private var browser: Browser? { logicalBrowser ?? Extensions.shared.browser }
     private var row: [Tab] {
-        if let browser = logicalBrowser, let profile = logicalProfile {
-            return browser.tabs.filter { $0.chromiumProfile == profile && !$0.shy }
-        }
-        return Extensions.shared.visibleTabs
+        Extensions.shared.visibleTabs
     }
 
     /// The folders of the row, by group id.

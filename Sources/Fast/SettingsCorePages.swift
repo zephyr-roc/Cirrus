@@ -487,7 +487,7 @@ struct TabsPage: View {
                     .controlSize(.small)
             }
             .settingsAnchor("meeting-folders")
-            SettingsRow("Picture in Picture automatically", detail: floatKey.keys.map { "Float videos when you leave the tab or Yab, and on calls. Use \($0.settingsHint) manually." } ?? "Float videos when you leave the tab or Yab, and on calls.") {
+            SettingsRow("Picture in Picture automatically", detail: floatKey.keys.map { "Float videos when you leave the tab or Cirrus, and on calls. Use \($0.settingsHint) manually." } ?? "Float videos when you leave the tab or Cirrus, and on calls.") {
                 Toggle(SettingsWords.text("Picture in Picture automatically"), isOn: $prefs.floatsOnLeave)
                     .labelsHidden()
                     .toggleStyle(.switch)
@@ -665,7 +665,7 @@ struct PasswordsPage: View {
         PasswordManagersSection(prefs: prefs, model: model, browser: browser)
         if prefs.usesYabPasswords {
             Section {
-                FeatureRow("Saved in Yab", icon: "key", tint: .systemGray,
+                FeatureRow("Saved in Cirrus", icon: "key", tint: .systemGray,
                            detail: "View saved passwords.") {
                     Button(SettingsWords.text("Open")) { openPasswords() }.settingsButton()
                 }
@@ -689,8 +689,8 @@ struct PasswordsPage: View {
             }
         } else {
             Section {
-                FeatureRow("Saved in Yab", icon: "key", tint: .systemGray,
-                           detail: "Passwords remain in your keychain. Enable Yab passwords to fill them.") {
+                FeatureRow("Saved in Cirrus", icon: "key", tint: .systemGray,
+                           detail: "Passwords remain in your keychain. Enable Cirrus passwords to fill them.") {
                     Button(SettingsWords.text("Open")) { openPasswords() }.settingsButton()
                 }
                     .settingsAnchor("your-passwords")
@@ -701,7 +701,7 @@ struct PasswordsPage: View {
                 SettingsRow("Sites you turned down", detail: "Password saving is disabled for \(Vault.never.count) sites.") {
                     Button(SettingsWords.text("Forget")) {
                         Vault.never = []
-                        browser.announce("Yab offers on every site again", mark: "key", on: SettingsWindow.shared.toaster)
+                        browser.announce("Cirrus offers on every site again", mark: "key", on: SettingsWindow.shared.toaster)
                     }
                     .settingsButton()
                 }
@@ -913,7 +913,7 @@ struct PrivacyPage: View {
         if let chosen = shield.chosen {
             let name = Blockers.name(chosen)
             if shield.failed == chosen { return "\(name)'s rules didn't load. Built-in blocks meanwhile." }
-            if shield.source == .extension(chosen) { return "\(name) blocks ads and trackers. YouTube's ads are still taken out by Yab." }
+            if shield.source == .extension(chosen) { return "\(name) blocks ads and trackers. YouTube's ads are still taken out by Cirrus." }
             return "Built-in blocks until \(name) is ready."
         }
         // What Built-in blocks with: "208,887 rules from 9 lists · updated 12 min ago".

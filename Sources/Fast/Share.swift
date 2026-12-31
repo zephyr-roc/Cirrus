@@ -1448,7 +1448,7 @@ extension Browser {
         for window in everyTab + outside where window !== tab && RelayGuard.drawn(window, by: tab) {
             if let hand = RelayGuard.take(window.builtPage) { return (hand, window) }
         }
-        let pip: [AnyObject?] = [tab.documentPiP.chromiumPage, tab.documentPiP.web]
+        let pip: [AnyObject?] = [tab.documentPiP.web]
         for page in pip { if let hand = RelayGuard.take(page) { return (hand, nil) } }
         return nil
     }

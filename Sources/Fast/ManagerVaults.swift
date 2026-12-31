@@ -152,13 +152,13 @@ enum ManagerVaults {
               ManagerVault.matches(login.urls, host: host) || login.urls.isEmpty
         else { done(.gone); return }
         let intent = UUID(), page = tab.builtPage, revision = tab.engineNavigationRevision
-        let profile = tab.chromiumProfile, document = tab.fieldDocument, field = tab.fieldIdentity
+        let profile = tab.pageStore, document = tab.fieldDocument, field = tab.fieldIdentity
         let guarded = adapter is AppleVault
         if guarded { fillIntents[tab.id] = intent }
         let current: @MainActor @Sendable () -> Bool = { [weak tab, weak page] in
             guard guarded else { return true }
             guard let tab, !tab.gone, fillIntents[tab.id] == intent,
-                  tab.builtPage === page, tab.engineNavigationRevision == revision, tab.chromiumProfile == profile,
+                  tab.builtPage === page, tab.engineNavigationRevision == revision, tab.pageStore === profile,
                   (caret ? tab.fieldAddress : tab.address) == target else { return false }
             return !caret || (tab.fieldFrame?.token === frame?.token && tab.fieldDocument == document && tab.fieldIdentity == field)
         }

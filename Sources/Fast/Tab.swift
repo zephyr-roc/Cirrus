@@ -3991,13 +3991,13 @@ final class Tab: ObservableObject, Identifiable, Relaying {
     /// The page says what is typed in it now: nothing, once it was sent.
     func heardTyped(_ kept: Any?, at url: URL?) {
         guard !shy else { typed = nil; return }
-        typed = TypedText.from(kept, at: url, store: pageStore, profile: chromiumProfile)
+        typed = TypedText.from(kept, at: url, store: pageStore, profile: pageStore.identifier?.uuidString ?? "default")
     }
 
     /// The page's process is gone: what was typed in it, for `returnTyped`.
     /// A tab whose page never said, or said it was sent, keeps nothing.
     func noteTyped() {
-        guard let typed, typed.matches(address), typed.belongs(to: pageStore, profile: chromiumProfile) else { return }
+        guard let typed, typed.matches(address), typed.belongs(to: pageStore, profile: pageStore.identifier?.uuidString ?? "default") else { return }
         typedToReturn = typed
     }
 
@@ -4007,7 +4007,7 @@ final class Tab: ObservableObject, Identifiable, Relaying {
         guard let back = typedToReturn else { return }
         typedToReturn = nil
         guard !shy, let built = builtPage, let url = built.url, back.matches(url),
-              back.belongs(to: pageStore, profile: chromiumProfile),
+              back.belongs(to: pageStore, profile: pageStore.identifier?.uuidString ?? "default"),
               let data = try? JSONSerialization.data(withJSONObject: ["fields": back.fields, "url": url.absoluteString]),
               let json = String(data: data, encoding: .utf8) else { return }
         NSLog("Tab: %ld typed box(es) back after the page's process ended", back.fields.count)

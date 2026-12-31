@@ -62,8 +62,7 @@ struct DevHead: View {
                 .keyTip("Ask in Chat")
                 .layoutValue(key: DevRowLayout.Role.self, value: .spare)
             icon("gearshape", on: pane == .webkit(.settings)) {
-                if let chrome = browser.chromiumDevFront?.chromiumDev { chrome.action("settings.show") }
-                else { browser.devCommand.settings = .preferences }
+                browser.devCommand.settings = .preferences
             }
                 .keyTip("Settings", keys: "F1")
                 .layoutValue(key: DevRowLayout.Role.self, value: .spare)
@@ -164,20 +163,11 @@ struct DevHead: View {
             if compact {
                 Button("Ask in Chat") { browser.askAboutDev() }
                 Button("Settings") {
-                    if let chrome = browser.chromiumDevFront?.chromiumDev { chrome.action("settings.show") }
-                    else { browser.devCommand.settings = .preferences }
+                    browser.devCommand.settings = .preferences
                 }
                 Divider()
             }
             Button("Focus Page") { if let tab = browser.active { tab.page.window?.makeFirstResponder(tab.page) } }
-            if let chrome = browser.chromiumDevFront?.chromiumDev {
-                // Chrome's DevTools have these of their own, and no use for
-                // WebKit's More Tools and Device Settings.
-                Button("Toggle Console Drawer") { chrome.action("main.toggle-drawer") }
-                Button("Search in All Files") { chrome.action("sources.search") }
-                Button("Run Command") { chrome.action("quick-open.show-command-menu") }
-                Button("Open File") { chrome.action("quick-open.show") }
-            } else {
                 Button(browser.toolDrawer.open ? "Hide Console Drawer" : "Show Console Drawer") { browser.toggleToolDrawer() }
                 Button("Search in All Files") { browser.showTool(.search) }
                 Button("Run Command") { browser.openDevCommand(">") }
@@ -196,7 +186,6 @@ struct DevHead: View {
                     Divider()
                     ForEach([DevOverride.insecureMedia, .ice, .mockCapture], id: \.self) { overrideToggle($0) }
                 }
-            }
         } label: {
             Symbol("ellipsis", size: 11)
         }

@@ -97,7 +97,7 @@ jobs:
 
           The macOS app uses system WebKit. Under Settings → Extensions → Add, choose Import from Safari or select a folder with manifest.json. Review permissions in Cirrus. Safari permissions, logins and native companion apps stay separate.
 
-          Use View → Translation Engine to select on-device Apple Translation, Apple Intelligence, Microsoft, Google, DeepL or a custom AI endpoint. Translate Page adds a second line under each paragraph. Online services require approval before text leaves the Mac.
+          Use View → Translation Engine to select on-device Apple Translation, Apple Intelligence, Microsoft, Google, DeepL, a connected local agent or a custom AI endpoint. Translate Page adds a second line under each paragraph. Online services require approval before text leaves the Mac.
 
           This is an ad hoc build without Apple notarization or the managed browser entitlement for cross-site passkeys. macOS may block first launch. Apple Passwords integration is not guaranteed.
           NOTES

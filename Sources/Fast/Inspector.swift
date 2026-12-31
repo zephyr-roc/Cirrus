@@ -76,7 +76,6 @@ extension Browser {
     /// View › Web Inspector and the command: the card on Elements, or away
     /// if it is on Elements or one of WebKit's tabs.
     func toggleInspector() {
-        if chromiumDevFront != nil { developerTools(); return }
         if devOpen, devPane.isWebKit || devPane == .elements { closeDevTools(); return }
         if devOpen { pickDevPane(.elements) } else { openDevTools(.elements) }
     }
@@ -95,7 +94,6 @@ extension Browser {
     /// otherwise WebKit's picker, in the card: the next click on the page
     /// picks what Elements shows, and again, the picking stops.
     func inspectElement() {
-        if let tab = toolsFront, tab.page.engine == .chromium, devOpen || devFront == nil { pickWithChromium(tab); return }
         if devPicking { stopPickingElement(); return }
         if devFront != nil, !devOpen {
             toggleMeasure()

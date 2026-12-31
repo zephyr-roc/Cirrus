@@ -138,6 +138,7 @@ enum CirrusTranslation {
     /// Freeze the selected service per page. Changing engines never redirects a pending request.
     static func resolve(_ provider: TranslationProvider, page: URL) throws -> PageTranslation.Translator? {
         if provider == .local { return nil }
+        if provider == .agent { return try AgentTranslation.confirm(page: page) }
         var service = config(provider)
         if provider.remote {
             let confirm = NSAlert()

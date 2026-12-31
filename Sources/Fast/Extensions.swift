@@ -3907,9 +3907,6 @@ extension Extensions: WKWebExtensionControllerDelegate {
         ExtensionPopup.shared.show(url, for: context, from: anchor)
     }
 
-    /// `runtime.sendNativeMessage`. To "yab", the APIs WebKit doesn't
-    /// have, answered by this app. To anything else, a Chrome native
-    /// messaging host installed on this Mac, spoken to the way Chrome would.
     // Imported extensions run only inside WebKit. No native host or compatibility bridge.
     func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
         throw CocoaError(.featureUnsupported)

@@ -40,7 +40,7 @@ extension Bench {
         let session = c.session
         guard let tab = find(request, in: browser), !tab.shy else { answer(["error": "No accessible non-private tab"]); return }
         if let session, let known = agents.session(session), !known.state.live { answer(["error": "This task has ended"]); return }
-        guard tab.webInspecting || tab.chromiumDev != nil else { answer(["error": "Open Developer Tools for this tab before reading its recorded data"]); return }
+        guard tab.webInspecting else { answer(["error": "Open Developer Tools for this tab before reading its recorded data"]); return }
         let limit = min(200, max(1, request["limit"] as? Int ?? 100))
         answer(tab.devtoolsRead(request["kind"] as? String ?? "", limit: limit))
         return

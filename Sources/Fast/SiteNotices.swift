@@ -134,9 +134,6 @@ enum SiteNotices {
         var alert: Alert = .standard
         /// How the face came out: "face" (as a message), "picture", "plain".
         var look = "plain"
-        /// Chromium's own, when a Chromium page or worker showed it: where
-        /// the person's answer goes back to (SiteNotices+Chromium.swift).
-        var chromium: Chromium?
         /// Who said it when that isn't its host: an extension's name, and
         /// its icon for a notification that brought none.
         var from = ""
@@ -145,12 +142,7 @@ enum SiteNotices {
         var host: String { URL(string: origin)?.host() ?? origin }
         /// Under the title: the site, or the extension and what Chrome
         /// shows there for it (its contextMessage).
-        var sender: String {
-            guard chromium?.extensionID != nil else { return host }
-            let name = from.isEmpty ? "Extension" : from
-            let context = chromium?.subtitle ?? ""
-            return context.isEmpty ? name : name + " · " + context
-        }
+        var sender: String { host }
         /// The same tag takes the place of the site's last one with it.
         var request: String { SiteNotices.request(origin: origin, tag: tag, id: id) }
     }
@@ -166,7 +158,6 @@ enum SiteNotices {
         var info: [String: Any] = ["site": note.origin, "note": String(note.id), "worker": note.worker,
                                    "silent": note.alert == .silent]
         if let tab = note.tab { info["tab"] = tab.uuidString }
-        if let chromium = note.chromium { info["chromium"] = chromium.fields }
         return info
     }
 
@@ -369,13 +360,12 @@ enum SiteNotices {
 
     static func content(_ note: Note) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        let own = note.chromium?.extensionID != nil
-        content.title = note.title.isEmpty ? (own && !note.from.isEmpty ? note.from : note.host) : note.title
+        content.title = note.title.isEmpty ? note.host : note.title
         content.subtitle = note.sender
         content.body = note.body
         content.sound = soundAllowed(info(note)) ? .default : nil
         content.threadIdentifier = thread(note.origin)
-        content.categoryIdentifier = own ? extensionCategory : category
+        content.categoryIdentifier = category
         content.userInfo = info(note)
         return content
     }
@@ -432,9 +422,6 @@ enum SiteNotices {
     /// without the page; then the site's icon. No more than a megabyte, no
     /// longer than two seconds.
     private static func picture(for note: Note) async -> Data? {
-        if let image = note.chromium?.image { return png(image) ?? image }
-        // An extension's own icon, as a site's falls back to its favicon.
-        if note.chromium?.extensionID != nil { return note.fromIcon.flatMap { png($0) } }
         if let url = URL(string: note.icon), ["http", "https", "data"].contains(url.scheme?.lowercased() ?? "") {
             if let tab = note.tab.flatMap(find)?.tab, let built = tab.webKitOnly("WebKit notification source", build: false),
                let data = await within(2, { await fromPage(built, note.icon) }), let png = png(data) {
@@ -533,8 +520,6 @@ enum SiteNotices {
         let id = (info["note"] as? String).flatMap(UInt64.init)
         let worker = info["worker"] as? Bool ?? false
         let tab = (info["tab"] as? String).flatMap(UUID.init)
-        if let fields = info["chromium"] as? [String: Any], let chromium = Chromium(fields: fields),
-           answer(action, chromium, origin: origin, id: id, tab: tab) { return }
         switch action {
         case UNNotificationDismissActionIdentifier:
             guard let id, let manager = worker ? workers : pages, let number = fn("WKUInt64Create", (@convention(c) (UInt64) -> Ref?).self)?(id),
@@ -614,7 +599,6 @@ enum SiteNotices {
     private static func takeDown(_ origin: String) {
         let gone = standing.filter { $0.value.origin == origin }
         for id in gone.keys { standing[id] = nil }
-        tellChromium(gone: gone.values.compactMap(\.chromium))
         guard AgentNotices.possible, !Store.testing else { return }
         let center = UNUserNotificationCenter.current()
         Task {
@@ -766,7 +750,7 @@ enum SiteNotices {
                 "shown": shown.map { ["id": String($0.id), "worker": $0.worker, "origin": $0.origin, "title": $0.title, "body": $0.body,
                                       "tag": $0.tag, "icon": $0.icon, "look": $0.look, "request": $0.request,
                                       "from": $0.from, "sender": $0.sender, "category": content($0).categoryIdentifier,
-                                      "engine": $0.chromium == nil ? "webkit" : "chromium", "buttons": $0.chromium?.buttons ?? [],
+                                      "engine": "webkit", "buttons": [String](),
                                       "tab": $0.tab.map { String($0.uuidString.prefix(8)).lowercased() } ?? ""] },
                 "standing": standing.keys.map(String.init).sorted(),
                 "clicked": clicked.map(String.init),

@@ -732,12 +732,7 @@ extension Browser {
     /// redacted device IDs and labels and listed no speaker, and setSinkId
     /// was refused (register 2319).
     static func visitGrants(profile: String) -> [(site: String, types: Set<PageCapture>)] {
-        visits.values.flatMap { visit -> [(site: String, types: Set<PageCapture>)] in
-            guard let tab = visit.tab, !tab.gone, tab.engineKind == .chromium,
-                  origin(of: tab.address) == visit.page,
-                  tab.chromiumProfile == profile else { return [] }
-            return visit.grants.map { ($0.key, $0.value) }
-        }
+        []
     }
 
     /// The tab closed or left the site: its visit's yes is over, here and in

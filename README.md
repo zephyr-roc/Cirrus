@@ -31,6 +31,7 @@ Choose **View → Translation Engine**, then **Translate Page**. The same contro
 - Apple Translation is the local default. macOS may offer to download language packs.
 - Apple Intelligence uses Foundation Models on a compatible Mac running macOS 26 or later with Apple Intelligence enabled and ready.
 - Microsoft Translator uses your Azure key and region when required. Google uses a Cloud Translation Basic API key. DeepL accepts Free and Pro API keys. Provider quotas and pricing apply.
+- **Local Agent** uses a connected Codex, Claude Code or Gemini CLI from Settings → AI → Agents. Choose the agent for this page at confirmation. The Commands model is preferred. Each batch is a fresh text-only request with no browser tools or automatic provider switch. Stopping or navigating away cancels the job. No separate API key is needed. The CLI can still use a cloud model and consume its plan quota.
 - Custom AI accepts an OpenAI-compatible base URL or a full chat/completions URL, model and API key. Use HTTPS or an HTTP server on loopback. A local HTTP endpoint can run without a key.
 
 The engine menu opens a small native dialog for credentials. Keys are stored in Keychain, separately for each custom URL. Use Forget Key in the same dialog to remove a credential. Before online translation Cirrus asks for permission to send text from that page, including text loaded as you scroll. Avoid using a remote engine for sensitive pages. There is no automatic switch to a cloud service.
